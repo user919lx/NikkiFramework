@@ -8,20 +8,33 @@ local SkillResolver = Class(BaseResolver, function(self, defs)
 end)
 
 
+local function FilterTargets(ents, filter_fn, inst, origin)
+    if not filter_fn or #ents == 0 then
+        return ents
+    end
+    local filtered = {}
+    for _, target in ipairs(ents) do
+        if filter_fn(target, inst, origin) then
+            table.insert(filtered, target)
+        end
+    end
+    return filtered
+end
 --- AOE 搜索函数工厂
 --- @param anchor string "point" | "self" | "dir"
 --- @param radius number 圆形搜索半径（已由外部完成缺省回退处理）
---- @param selector table|nil 标签筛选器表 { must_have, must_have_one_of, cant_have }
+--- @param selector table|nil 标签筛选器表 { must_have, must_have_one_of, cant_have, filter_fn }
 --- @return function|nil search_fn (inst, pos) -> targets
 local function CreateAOESearchFn(anchor, radius, selector)
     -- 1. 无 selector 或为 dir 模式时，不生成搜索函数
     if selector == nil or anchor == "dir" then
         return nil
     end
-    -- 2. 闭包外预解析好 Tag 数组
+    -- 2. 闭包外预解析好 Tag 数组与二次过滤回调
     local must_have        = selector.must_have
     local must_have_one_of = selector.must_have_one_of
     local cant_have        = selector.cant_have
+    local filter_fn        = selector.filter_fn
     -- 3. 根据 anchor 生成对应的搜索闭包
     if anchor == "point" then
         local search_radius = radius or 1
@@ -29,8 +42,8 @@ local function CreateAOESearchFn(anchor, radius, selector)
             if not pos then
                 return {}
             end
-            local x, z = pos.x, pos.z
-            return TheSim:FindEntities(x, 0, z, search_radius, must_have, cant_have, must_have_one_of)
+            local ents = TheSim:FindEntities(pos.x, 0, pos.z, search_radius, must_have, cant_have, must_have_one_of)
+            return FilterTargets(ents, filter_fn, inst, pos)
         end
     elseif anchor == "self" then
         local search_radius = radius or 1
@@ -39,7 +52,11 @@ local function CreateAOESearchFn(anchor, radius, selector)
                 return {}
             end
             local x, y, z = inst.Transform:GetWorldPosition()
-            return TheSim:FindEntities(x, 0, z, search_radius, must_have, cant_have, must_have_one_of)
+            local ents = TheSim:FindEntities(x, 0, z, search_radius, must_have, cant_have, must_have_one_of)
+            if not filter_fn then
+                return ents
+            end
+            return FilterTargets(ents, filter_fn, inst, Vector3(x, 0, z))
         end
     end
     return nil

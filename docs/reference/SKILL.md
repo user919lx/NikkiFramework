@@ -277,9 +277,23 @@ return {
 | :--------- | :----- | :-------------------------------------------------------------------------------- |
 | `anchor`   | string | 交互锚定方式：`"point"`（点选）、`"self"`（以自身为中心）、`"dir"`（朝向/线形）。 |
 | `radius`   | number | 圆形作用半径。若不填且锚点非 `dir`，则回退使用技能顶层的 `range`。                |
-| `selector` | table  | 目标预筛选器，包含三个可选数组：`must_have`、`must_have_one_of`、`cant_have`。    |
+| `selector` | table  | 目标预筛选器，包含三个可选数组：`must_have`、`must_have_one_of`、`cant_have`，以及一个可选函数参数`filter_fn`。 |
+
+filter_fn 是一个布尔函数，签名为 `function(target, inst, origin)`，用于对每个候选实体进行自定义判定。`inst` 是施法者实体，`origin` 是Vector3类型，表示施法点位置。由于筛选结果会以圆圈展示在目标脚下，因此这个函数也会在Client端执行。如果涉及到组件相关的访问，请使用replica，确保在Client和Server端的运行结果一致。
+
+用例如下
+```lua
+filter_fn = function(target, inst, origin)
+    -- 只允许选中血量低于50%的敌人
+    return target.replica.health and target.replica.health:GetPercent() < 0.5
+end
+
+
+```
+
 
 > **机制说明**：只要配置了 `aoe` 字段，且 `selector` 有效（非 `dir` 模式），框架会在施法结算时自动通过 `search_fn` 采集空间范围内的合法实体，并注入到 `fn` 的 `params.targets` 中。
+
 
 ### targeting (底层瞄准器定制)
 
