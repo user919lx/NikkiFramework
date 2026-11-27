@@ -174,7 +174,6 @@ function SkillResolver:OnDefAdded(id, def)
     def.is_wheel = false
     if def.wheel then
         def.is_wheel = true
-        def.wheel.label = def.wheel.label or self:GetDisplayName(id)
         def.wheel.widget_scale = def.wheel.widget_scale or 0.6
         local user_checkenabled = def.wheel.checkenabled
         if def.wheel.image then
@@ -207,6 +206,27 @@ function SkillResolver:OnDefAdded(id, def)
                     return user_checkenabled(owner)
                 end
                 return true
+            end
+            -- 动画图标对齐图片图标的表现
+            def.wheel.postinit = function(w)
+                -- 常态压暗，对齐 ImageButton 的 (0.8, 0.8, 0.8, 1)
+                w.animstate:SetMultColour(0.8, 0.8, 0.8, 1)
+                local old_ongainfocus = w.ongainfocus
+                w.ongainfocus = function(...)
+                    if old_ongainfocus ~= nil then
+                        old_ongainfocus(...)
+                    end
+                    if w:IsEnabled() and not (w:IsSelected() or w:IsDisabledState()) then
+                        w.animstate:SetMultColour(1, 1, 1, 1)
+                    end
+                end
+                local old_onlosefocus = w.onlosefocus
+                w.onlosefocus = function(...)
+                    if old_onlosefocus ~= nil then
+                        old_onlosefocus(...)
+                    end
+                    w.animstate:SetMultColour(0.8, 0.8, 0.8, 1)
+                end
             end
         end
     end
@@ -361,6 +381,42 @@ function SkillResolver:BuildWheelItemsByIds(skill_ids)
                     return cmp_caster:TryExecute(skill_id)
                 end
             end
+            if not item.label then
+                local fw_str    = STRINGS.NIKKI_FRAMEWORK or {}
+                local wheel_str = (fw_str.UI and fw_str.UI.WHEEL) or {}
+                local res_map   = fw_str.RESOURCES or {}
+
+                local base_name = self:GetDisplayName(skill_id)
+                local parts     = {}
+
+                if def.cost and def.cost.amount and def.cost.amount > 0 then
+                    local res_key  = def.cost.res or ""
+                    local res_name = res_map[res_key] or res_key
+                    local cost_fmt = wheel_str.COST or "{amount} {res}"
+                    table.insert(parts, subfmt(cost_fmt, {
+                        amount = def.cost.amount,
+                        res    = res_name,
+                    }))
+                end
+
+                if def.cd and def.cd > 0 then
+                    local cd_fmt = wheel_str.CD or "CD {cd}s"
+                    table.insert(parts, subfmt(cd_fmt, {
+                        cd = def.cd,
+                    }))
+                end
+
+                if #parts > 0 then
+                    local label_fmt = wheel_str.LABEL or "{name}\n({info})"
+                    local sep       = wheel_str.SEP or " · "
+                    item.label      = subfmt(label_fmt, {
+                        name = base_name,
+                        info = table.concat(parts, sep),
+                    })
+                else
+                    item.label = base_name
+                end
+            end
             table.insert(items, item)
         end
     end
@@ -374,7 +430,6 @@ function SkillResolver:BuildWheelItemsByIds(skill_ids)
     end)
     return items
 end
-
 
 function SkillResolver:BuildWikiItemsByIds(ids)
     local items = {}
@@ -394,9 +449,9 @@ function SkillResolver:BuildWikiItemsByIds(ids)
                 params = def.params,
                 tags = def.tags,
                 -- 执行
-                range = def.range ,
+                range = def.range,
                 cost = def.cost,
-                cd = def.cd ,
+                cd = def.cd,
                 required_tags = def.required_tags,
             }
             if def.aoe then
@@ -418,6 +473,5 @@ function SkillResolver:BuildWikiItemsByIds(ids)
     end)
     return items
 end
-
 
 return SkillResolver
