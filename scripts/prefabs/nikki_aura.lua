@@ -3,10 +3,15 @@ local assets = {
     Asset("ANIM", "anim/shader_circle.zip"),
 }
 
+local function GetRadius(inst)
+    return inst.radius
+end
+
 local function SetRadius(inst, radius)
     local r = tonumber(radius) or 5.0
     local scale = math.sqrt(r * 300 / TEXTURE_SIZE)
     inst.Transform:SetScale(scale, scale, scale)
+    inst.radius = r
 end
 
 local function Attach(inst, owner)
@@ -50,6 +55,7 @@ local function fn()
 
     -- 基础便捷操作接口
     inst.SetRadius = SetRadius
+    inst.GetRadius = GetRadius
     inst.Attach = Attach
 
     return inst
