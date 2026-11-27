@@ -157,9 +157,13 @@ cost = { res = "sanity", amount = 10 }
 | `selector` | table | 否 | 目标过滤规则，见下表 |
 | `postinit` | function | 否 | 对光环实体执行初始化回调：`function(inst)` |
 | `effect` | table | 否 | 光环施加给目标的 Effect 定义表，完全遵循标准 Effect 的字段规范|
+| `params` | table | 否 | 自定义参数集 |
 | `on_enter` | function | 否 | 目标进入光环时的处理 `function(owner,params)` |
 | `on_exit` | function | 否 | 目标离开光环时的处理 `function(owner,params)` |
 | `on_pulse` | function | 否 | 目标位于光环内扫描到的处理`function(owner,params)` |
+
+此处三个回调`on_enter`, `on_exit`, `on_pulse` 的 `params` ，包含自定义参数集以及`targets`和`aura`两个变量，分别代表`selector`搜索到的目标和光环实体自身
+
 
 ### selector
 
