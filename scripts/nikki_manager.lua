@@ -8,6 +8,8 @@ local ModifierAdapter = require("adapters/modifier_adapter")
 local ResourceAdapter = require("adapters/resource_adapter")
 local json = require("json")
 
+
+
 -- ============================================================
 -- ID 生成器
 -- ============================================================
@@ -17,6 +19,25 @@ end
 
 local function GenerateToggleEffectId(skill_id)
     return "_skill_toggle_" .. skill_id
+end
+-- ============================================================
+-- 辅助函数
+-- ============================================================
+
+local function RegisterAtlasFromXML(xml_path)
+    local atlas = resolvefilepath(xml_path)
+    local file = io.open(atlas, "r")
+    if not file then
+        log.warn("无法打开图集文件 -> " .. tostring(atlas))
+        return
+    end
+
+    local content = file:read("*all")
+    file:close()
+
+    for tex_name in content:gmatch('<Element[^>]-name%s*=%s*["\']([^"\']+%.tex)["\']') do
+        RegisterInventoryItemAtlas(atlas, tex_name)
+    end
 end
 
 --- 检查目标是否具有基础交互有效性
@@ -416,17 +437,12 @@ function NikkiManager:_LoadFrameworkResources(config, mod_env)
     end
 
     if defs.images then
-        loadFile(defs.images, function(images_data)
-            for _, atlas_data in ipairs(images_data) do
-                local atlas = resolvefilepath(atlas_data.atlas)
-                if atlas_data.images then
-                    for _, image_name in ipairs(atlas_data.images) do
-                        RegisterInventoryItemAtlas(atlas, string.format("%s.tex", image_name))
-                    end
-                end
-            end
-        end)
-    end
+    loadFile(defs.images, function(images_data)
+        for _, atlas_path in ipairs(images_data) do
+            RegisterAtlasFromXML(atlas_path)
+        end
+    end)
+end
 end
 
 function NikkiManager:_ProcessToggle(skill_id, def)
