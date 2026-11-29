@@ -42,7 +42,7 @@ my_effect = {
 
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `mode` | string | 是 | 见下表 |
+| `mode` | string | 否 | 见下表，默认 `ignore` |
 | `max` | number | 否 | 最大层数，仅 `add` 模式有效，默认 1 |
 
 **mode 可选值**：
