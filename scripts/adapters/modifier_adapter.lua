@@ -30,8 +30,8 @@ end
 function ModifierAdapter.Apply(inst, mod_type, value, effect_id)
     local strategy = MODIFIER_STRATEGIES[mod_type]
     if strategy then
-        log.debug("[ModifierAdapter] Applying modifier '%s' with value %.2f to %s (effect_id: %s)", tostring(mod_type),
-            value, tostring(inst), tostring(effect_id))
+        log.debug("[ModifierAdapter] Applying modifier '%s' with value %s to %s (effect_id: %s)", tostring(mod_type),
+            tostring(value), tostring(inst), tostring(effect_id))
         strategy.apply(inst, value, effect_id)
     else
         log.warn("[ModifierAdapter] Unsupported mod_type or missing component: " .. tostring(mod_type))
