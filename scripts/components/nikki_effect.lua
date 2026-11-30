@@ -151,8 +151,11 @@ function NikkiEffect:_OnEffectEnd(id, context)
         end
     end
     if def.mods then
+        local max_layers = context.max or 1
         for mod_type, _ in pairs(def.mods) do
-            ModifierAdapter.Remove(self.inst, mod_type, id)
+            for i = 1, max_layers do
+                ModifierAdapter.Remove(self.inst, mod_type, id .. "_" .. i)
+            end
         end
     end
     RemoveResourceRate(self.inst, id, def, context, "regen")
@@ -170,8 +173,22 @@ function NikkiEffect:_UpdateEffectLayers(id, context)
     if not def then return end
 
     if def.mods then
+        local active = self._active_effects[id]
+        local mod_layers = active and active.mod_layers or 0
+        local context_layers = context.layers
         for mod_type, value in pairs(def.mods) do
-            ModifierAdapter.Apply(self.inst, mod_type, value, id)
+            if context_layers > mod_layers then
+                for i = mod_layers + 1, context_layers do
+                    ModifierAdapter.Apply(self.inst, mod_type, value, id .. "_" .. i)
+                end
+            elseif context_layers < mod_layers then
+                for i = context_layers + 1, mod_layers do
+                    ModifierAdapter.Remove(self.inst, mod_type, id .. "_" .. i)
+                end
+            end
+        end
+        if active then
+            active.mod_layers = context_layers
         end
     end
     ApplyResourceRate(self.inst, id, def, context, "regen")
@@ -295,6 +312,7 @@ function NikkiEffect:Apply(id, source)
 
         self._active_effects[id] = {
             layers = 1,
+            mod_layers = 0,
             context = context,
         }
         active = self._active_effects[id]
