@@ -65,16 +65,17 @@ return {
                 end
             end
         },
-        -- 免疫着火（只管不被点燃与立即灭火，火焰伤害交由 fire_dmg 控制）
+        -- 免疫着火（原生 fireimmune 标签）
         no_burn = {
             apply = function(inst, val, key)
                 if val ~= true then return end
-
-                if not inst._nikki_burn_sources then
-                    inst._nikki_burn_sources = {}
+                if not inst._nikki_no_burn then
+                    inst._nikki_no_burn = SourceModifierList(inst, false, SourceModifierList.boolean)
+                end
+                if not inst._nikki_no_burn:Get() then
                     inst._nikki_had_fireimmune = inst:HasTag("fireimmune")
                 end
-                inst._nikki_burn_sources[key] = true
+                inst._nikki_no_burn:SetModifier(key, true, key)
                 inst:AddTag("fireimmune")
 
                 local burnable = inst.components.burnable
@@ -83,14 +84,13 @@ return {
                 end
             end,
             remove = function(inst, key)
-                if not inst._nikki_burn_sources then return end
-                inst._nikki_burn_sources[key] = nil
-                if not next(inst._nikki_burn_sources) then
+                if not inst._nikki_no_burn then return end
+                inst._nikki_no_burn:RemoveModifier(key, key)
+                if not inst._nikki_no_burn:Get() then
                     if not inst._nikki_had_fireimmune then
                         inst:RemoveTag("fireimmune")
                     end
                     inst._nikki_had_fireimmune = nil
-                    inst._nikki_burn_sources = nil
                 end
             end
         },
@@ -108,16 +108,19 @@ return {
                 end
             end
         },
-        -- 免疫禁锢（钢羊浓痰）
+        -- 免疫禁锢（钢羊浓痰，原生 canbepinned 字段）
         no_pin = {
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.pinnable
                 if not comp then return end
-                if not comp._nikki_pin_sources then
-                    comp._nikki_pin_sources = {}
+                if not inst._nikki_no_pin then
+                    inst._nikki_no_pin = SourceModifierList(inst, false, SourceModifierList.boolean)
                 end
-                comp._nikki_pin_sources[key] = true
+                if not inst._nikki_no_pin:Get() then
+                    comp._nikki_orig_canbepinned = comp.canbepinned
+                end
+                inst._nikki_no_pin:SetModifier(key, true, key)
                 comp.canbepinned = false
                 if comp:IsStuck() then
                     comp:Unstick()
@@ -125,26 +128,27 @@ return {
             end,
             remove = function(inst, key)
                 local comp = inst.components.pinnable
-                if not comp or not comp._nikki_pin_sources then return end
-                comp._nikki_pin_sources[key] = nil
-                if not next(comp._nikki_pin_sources) then
-                    comp.canbepinned = true
+                if not comp or not inst._nikki_no_pin then return end
+                inst._nikki_no_pin:RemoveModifier(key, key)
+                if not inst._nikki_no_pin:Get() and comp._nikki_orig_canbepinned ~= nil then
+                    comp.canbepinned = comp._nikki_orig_canbepinned
+                    comp._nikki_orig_canbepinned = nil
                 end
             end
         },
-        -- 免疫冰冻
+        -- 免疫冰冻（实例级 redirectfn 回调）
         no_freeze = {
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.freezable
                 if not comp then return end
 
-                if not comp._nikki_freeze_sources then
-                    comp._nikki_freeze_sources = {}
+                if not inst._nikki_no_freeze then
+                    inst._nikki_no_freeze = SourceModifierList(inst, false, SourceModifierList.boolean)
 
                     local old_redirectfn = comp.redirectfn
                     comp.redirectfn = function(target, coldness, freezetime, nofreeze)
-                        if comp._nikki_freeze_sources and next(comp._nikki_freeze_sources) and coldness > 0 then
+                        if inst._nikki_no_freeze:Get() and (coldness or 0) > 0 then
                             return true
                         end
                         if old_redirectfn ~= nil then
@@ -154,14 +158,14 @@ return {
 
                     local old_freeze = comp.Freeze
                     comp.Freeze = function(self, freezetime, ...)
-                        if self._nikki_freeze_sources and next(self._nikki_freeze_sources) then
+                        if inst._nikki_no_freeze:Get() then
                             return
                         end
                         return old_freeze(self, freezetime, ...)
                     end
                 end
 
-                comp._nikki_freeze_sources[key] = true
+                inst._nikki_no_freeze:SetModifier(key, true, key)
 
                 if comp:IsFrozen() then
                     comp:Unfreeze()
@@ -170,14 +174,13 @@ return {
                 end
             end,
             remove = function(inst, key)
-                local comp = inst.components.freezable
-                if not comp or not comp._nikki_freeze_sources then return end
-                comp._nikki_freeze_sources[key] = nil
+                if inst._nikki_no_freeze then
+                    inst._nikki_no_freeze:RemoveModifier(key, key)
+                end
             end
         },
-        -- 皮弗娄牛驯化获取速度加成
+        -- 皮弗娄牛驯化获取速度加成（底层为局部函数，仅此处保留 Upvalue Patch）
         beefalo = {
-            -- 注册时自动完成底层 Upvalue Patch（全局单次执行）
             init = function(env)
                 local Domesticatable = require("components/domesticatable")
                 local DoDeltaDomestication = UpvalueHelper.GetUpvalue(Domesticatable.DeltaDomestication,
@@ -237,23 +240,97 @@ return {
                 end
             end
         },
-        -- 攻击吸血倍率（累加，按实际造成伤害的比例回复生命，如 0.02 = 2%）
+        -- 体温绝不上升
+        no_temp_rise = {
+            apply = function(inst, val, key)
+                if val ~= true then return end
+                local comp = inst.components.temperature
+                if not comp then return end
+
+                if not inst._nikki_no_overheat then
+                    inst._nikki_no_overheat = SourceModifierList(inst, false, SourceModifierList.boolean)
+                end
+                if not inst._nikki_temp_ratchet_listening then
+                    inst._nikki_temp_ratchet_listening = true
+                    inst:ListenForEvent("temperaturedelta", function(_, data)
+                        if inst._nikki_no_overheat and inst._nikki_no_overheat:Get() then
+                            comp.maxtemp = math.min(comp.maxtemp, comp.current)
+                        end
+                        if inst._nikki_no_cold and inst._nikki_no_cold:Get() then
+                            comp.mintemp = math.max(comp.mintemp, comp.current)
+                        end
+                    end)
+                end
+
+                if not inst._nikki_no_overheat:Get() then
+                    comp._nikki_orig_maxtemp = comp.maxtemp
+                    comp.maxtemp = comp.current
+                end
+                inst._nikki_no_overheat:SetModifier(key, true, key)
+            end,
+            remove = function(inst, key)
+                local comp = inst.components.temperature
+                if not comp or not inst._nikki_no_overheat then return end
+                inst._nikki_no_overheat:RemoveModifier(key, key)
+                if not inst._nikki_no_overheat:Get() and comp._nikki_orig_maxtemp ~= nil then
+                    comp.maxtemp = comp._nikki_orig_maxtemp
+                    comp._nikki_orig_maxtemp = nil
+                end
+            end
+        },
+        -- 体温绝不下降
+        no_temp_drop = {
+            apply = function(inst, val, key)
+                if val ~= true then return end
+                local comp = inst.components.temperature
+                if not comp then return end
+
+                if not inst._nikki_no_cold then
+                    inst._nikki_no_cold = SourceModifierList(inst, false, SourceModifierList.boolean)
+                end
+                if not inst._nikki_temp_ratchet_listening then
+                    inst._nikki_temp_ratchet_listening = true
+                    inst:ListenForEvent("temperaturedelta", function(_, data)
+                        if inst._nikki_no_overheat and inst._nikki_no_overheat:Get() then
+                            comp.maxtemp = math.min(comp.maxtemp, comp.current)
+                        end
+                        if inst._nikki_no_cold and inst._nikki_no_cold:Get() then
+                            comp.mintemp = math.max(comp.mintemp, comp.current)
+                        end
+                    end)
+                end
+
+                if not inst._nikki_no_cold:Get() then
+                    comp._nikki_orig_mintemp = comp.mintemp
+                    comp.mintemp = comp.current
+                end
+                inst._nikki_no_cold:SetModifier(key, true, key)
+            end,
+            remove = function(inst, key)
+                local comp = inst.components.temperature
+                if not comp or not inst._nikki_no_cold then return end
+                inst._nikki_no_cold:RemoveModifier(key, key)
+                if not inst._nikki_no_cold:Get() and comp._nikki_orig_mintemp ~= nil then
+                    comp.mintemp = comp._nikki_orig_mintemp
+                    comp._nikki_orig_mintemp = nil
+                end
+            end
+        },
+        -- 攻击吸血倍率（实例级 onhitother 事件 + SourceModifierList 累加）
         lifesteal = {
             apply = function(inst, val, key)
-                if not inst._nikki_lifesteal_sources then
-                    inst._nikki_lifesteal_sources = {}
-                    inst._nikki_on_lifesteal = function(_, data)
+                if not inst._nikki_lifesteal then
+                    inst._nikki_lifesteal = SourceModifierList(inst, 0, SourceModifierList.additive)
+                    inst:ListenForEvent("onhitother", function(_, data)
+                        local total_rate = inst._nikki_lifesteal:Get()
+                        if total_rate <= 0 then return end
+
                         local target = data and data.target
                         if not target or not target:IsValid() or target:HasTag("wall") or target:HasTag("engineering") then
                             return
                         end
-                        if not target.components.combat or not target.components.health or target.components.health:IsDead() then
+                        if not target.components.combat or not target.components.health then
                             return
-                        end
-
-                        local total_rate = 0
-                        for _, rate in pairs(inst._nikki_lifesteal_sources) do
-                            total_rate = total_rate + rate
                         end
 
                         local dmg = data.damageresolved or data.damage or 0
@@ -262,20 +339,13 @@ return {
                         if steal > 0 and health and not health:IsDead() and health:IsHurt() then
                             health:DoDelta(steal, true, "nikki_lifesteal")
                         end
-                    end
-                    inst:ListenForEvent("onhitother", inst._nikki_on_lifesteal)
+                    end)
                 end
-                inst._nikki_lifesteal_sources[key] = val
+                inst._nikki_lifesteal:SetModifier(key, val, key)
             end,
             remove = function(inst, key)
-                if not inst._nikki_lifesteal_sources then return end
-                inst._nikki_lifesteal_sources[key] = nil
-                if not next(inst._nikki_lifesteal_sources) then
-                    if inst._nikki_on_lifesteal then
-                        inst:RemoveEventCallback("onhitother", inst._nikki_on_lifesteal)
-                        inst._nikki_on_lifesteal = nil
-                    end
-                    inst._nikki_lifesteal_sources = nil
+                if inst._nikki_lifesteal then
+                    inst._nikki_lifesteal:RemoveModifier(key, key)
                 end
             end
         },
@@ -327,15 +397,15 @@ return {
                     if not comp.nikki_regen_modifiers then
                         comp.nikki_regen_modifiers = SourceModifierList(inst, 0, SourceModifierList.additive)
                         local _OldDoDec = comp.DoDec
-                        comp.DoDec = function(self, dt, ignore_damage)
+                        comp.DoDec = function(self, ...)
                             local extra_rate = self.nikki_regen_modifiers:Get()
                             if extra_rate ~= 0 then
                                 local original_rate = self.hungerrate
                                 self.hungerrate = original_rate - extra_rate
-                                _OldDoDec(self, dt, ignore_damage)
+                                _OldDoDec(self, ...)
                                 self.hungerrate = original_rate
                             else
-                                _OldDoDec(self, dt, ignore_damage)
+                                _OldDoDec(self, ...)
                             end
                         end
                     end
