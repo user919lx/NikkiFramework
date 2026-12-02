@@ -908,6 +908,20 @@ function NikkiManager:ExportWikiData()
     end
 end
 
+function NikkiManager:CastVirtualKey(player, virtual_key)
+    if not player or not player:IsValid() or not virtual_key then
+        return false
+    end
+    if TheFrontEnd:GetActiveScreen() ~= player.HUD then
+        return false
+    end
+    local trigger = player.replica and player.replica.nikki_skill_trigger
+    if trigger then
+        return trigger:CastKey(virtual_key)
+    end
+    return false
+end
+
 -- 单例出口
 -- ============================================================
 local instance = nil
