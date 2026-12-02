@@ -9,7 +9,8 @@ PrefabFiles = {
     "nikki_spell_caster",
     "nikki_range_indicator",
     "nikki_aura",
-    "nikki_reticule"
+    "nikki_reticule",
+    "nikki_light",
 }
 AddReplicableComponent("nikki_skill_trigger")
 AddReplicableComponent("nikki_state")

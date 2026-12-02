@@ -442,6 +442,66 @@ return {
                 end
             end
         },
+        -- 自身发光（参数为光照半径，单位：DST 距离单位 ，<= 0 关闭，多来源取最大值）
+        light = {
+            apply = function(inst, val, key)
+                if not inst._nikki_lights then
+                    inst._nikki_lights = {}
+
+                    inst._nikki_sync_light = function()
+                        local max_radius = 0
+                        for _, r in pairs(inst._nikki_lights) do
+                            if r > max_radius then
+                                max_radius = r
+                            end
+                        end
+
+                        if max_radius <= 0 then
+                            if inst._nikki_light_ent then
+                                if inst._nikki_light_ent:IsValid() then
+                                    inst._nikki_light_ent:Remove()
+                                end
+                                inst._nikki_light_ent = nil
+                            end
+                            return
+                        end
+
+                        if not (inst._nikki_light_ent and inst._nikki_light_ent:IsValid()) then
+                            local light_ent = SpawnPrefab("nikki_light")
+                            if not light_ent then return end
+                            light_ent.entity:SetParent(inst.entity)
+                            inst._nikki_light_ent = light_ent
+                        end
+
+                        -- 以 0 为起点、5.0（满提灯）为满档映射光强与衰减；超出 5.0 仅扩大半径，锁定光强防过曝
+                        local t = math.clamp(max_radius / 5.0, 0, 1)
+                        local intensity = 0.4 + 0.2 * t -- 0.4 -> 0.6
+                        local falloff = 1.0 - 0.1 * t   -- 1.0 -> 0.9
+
+                        local light = inst._nikki_light_ent.Light
+                        light:SetRadius(max_radius)
+                        light:SetIntensity(intensity)
+                        light:SetFalloff(falloff)
+                        light:Enable(true)
+                    end
+
+                    inst:ListenForEvent("onremove", function()
+                        if inst._nikki_light_ent and inst._nikki_light_ent:IsValid() then
+                            inst._nikki_light_ent:Remove()
+                        end
+                    end)
+                end
+
+                inst._nikki_lights[key] = val
+                inst._nikki_sync_light()
+            end,
+            remove = function(inst, key)
+                if inst._nikki_lights then
+                    inst._nikki_lights[key] = nil
+                    inst._nikki_sync_light()
+                end
+            end
+        },
     },
     -- ========================================================
     -- 自定义基础消耗资源池 (Resources)
