@@ -6,6 +6,7 @@ return {
     -- 基础定义文件路径
     -- ========================================================
     defs = {
+        effect = "defs/default_effect_defs",
         actions = "defs/default_action_defs",
         sgs = "defs/default_sg_defs",
     },
@@ -374,6 +375,42 @@ return {
             remove = function(inst, key)
                 if inst._nikki_hit_freeze then
                     inst._nikki_hit_freeze:RemoveModifier(key, key)
+                end
+            end
+        },
+        -- 受击概率触发内置 forcefield 力场护盾（累加触发概率，如 0.07 = 7%）
+        hit_shield = {
+            apply = function(inst, val, key)
+                if not inst.components.combat then return end
+
+                if not inst._nikki_hit_shield then
+                    inst._nikki_hit_shield = SourceModifierList(inst, 0, SourceModifierList.additive)
+
+                    inst._nikki_on_hit_shield = function(_, data)
+                        local mgr = require("nikki_manager").GetInstance()
+                        if mgr:HasEffect(inst, "forcefield") then
+                            return
+                        end
+
+                        local chance = inst._nikki_hit_shield:Get()
+                        if chance > 0
+                            and (ShouldProcOnAttackedOrBlocked == nil or ShouldProcOnAttackedOrBlocked(nil, inst, data))
+                            and math.random() <= chance then
+                            mgr:ApplyEffect(inst, "forcefield")
+                        end
+                    end
+
+                    inst:ListenForEvent("attacked", inst._nikki_on_hit_shield)
+                end
+
+                inst._nikki_hit_shield:SetModifier(key, val, key)
+            end,
+            remove = function(inst, key)
+                if inst._nikki_hit_shield then
+                    inst._nikki_hit_shield:RemoveModifier(key, key)
+                    if inst._nikki_hit_shield:Get() <= 0 then
+                        require("nikki_manager").GetInstance():RemoveEffect(inst, "forcefield", true)
+                    end
                 end
             end
         },
