@@ -19,6 +19,20 @@ local function CompileModCurve(spec, max_layers)
     end
 
     max_layers = math.max(1, max_layers or 1)
+
+    -- 新增：支持逐层自定义数组写法，如 { 0.5, 0.7, 0.85, 0.9 }
+    if spec[1] ~= nil then
+        local table_by_layer = {}
+        local last_val = spec[1]
+        for layer = 1, max_layers do
+            if spec[layer] ~= nil then
+                last_val = spec[layer]
+            end
+            table_by_layer[layer] = last_val
+        end
+        return table_by_layer
+    end
+
     local base = spec.base or 0
     local max_val = spec.max
     local step = spec.step
