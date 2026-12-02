@@ -10,6 +10,42 @@ end)
 local function GenerateAuraEffectId(effect_id)
     return "_effect_aura_" .. effect_id
 end
+
+local function CompileModCurve(spec, max_layers)
+    if type(spec) == "number" then
+        spec = { base = spec, step = spec }
+    elseif type(spec) ~= "table" then
+        return nil
+    end
+
+    max_layers = math.max(1, max_layers or 1)
+    local base = spec.base or 0
+    local max_val = spec.max
+    local step = spec.step
+
+    if step == nil then
+        if max_val ~= nil and max_layers > 1 then
+            step = (max_val - base) / (max_layers - 1)
+        else
+            step = 0
+        end
+    end
+
+    local table_by_layer = {}
+    for layer = 1, max_layers do
+        local val = base + step * (layer - 1)
+        if max_val ~= nil then
+            if max_val >= base then
+                val = math.min(val, max_val)
+            else
+                val = math.max(val, max_val)
+            end
+        end
+        table_by_layer[layer] = val
+    end
+    return table_by_layer
+end
+
 -- ============================================================
 -- 编译
 -- ============================================================
@@ -77,6 +113,19 @@ function EffectResolver:OnDefAdded(id, def)
         end
         def.aura = nil
     end
+
+    if def.mods then
+        local max_layers = def.stack and def.stack.max or 1
+        def._compiled_mods = {}
+        for mod_type, spec in pairs(def.mods) do
+            local compiled = CompileModCurve(spec, max_layers)
+            if compiled then
+                def._compiled_mods[mod_type] = compiled
+            else
+                log.warn("[EffectResolver] Invalid mod spec for '%s' in effect '%s'", tostring(mod_type), tostring(id))
+            end
+        end
+    end
 end
 
 -- ============================================================
@@ -118,4 +167,5 @@ function EffectResolver:BuildWikiItemsByIds(ids)
     end
     return items
 end
+
 return EffectResolver
