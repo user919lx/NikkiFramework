@@ -349,6 +349,34 @@ return {
                 end
             end
         },
+        -- 受击施加冰冻层数（实例级 attacked 事件 + SourceModifierList 累加）
+        hit_freeze = {
+            apply = function(inst, val, key)
+                if not inst._nikki_hit_freeze then
+                    inst._nikki_hit_freeze = SourceModifierList(inst, 0, SourceModifierList.additive)
+                    inst:ListenForEvent("attacked", function(_, data)
+                        local total_coldness = inst._nikki_hit_freeze:Get()
+                        if total_coldness <= 0 then return end
+
+                        local attacker = data and data.attacker
+                        if not attacker or not attacker:IsValid() or attacker:HasTag("wall") or attacker:HasTag("engineering") then
+                            return
+                        end
+                        if not attacker.components.freezable or (attacker.components.health and attacker.components.health:IsDead()) then
+                            return
+                        end
+
+                        attacker.components.freezable:AddColdness(total_coldness)
+                    end)
+                end
+                inst._nikki_hit_freeze:SetModifier(key, val, key)
+            end,
+            remove = function(inst, key)
+                if inst._nikki_hit_freeze then
+                    inst._nikki_hit_freeze:RemoveModifier(key, key)
+                end
+            end
+        },
     },
     -- ========================================================
     -- 自定义基础消耗资源池 (Resources)
