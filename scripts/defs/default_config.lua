@@ -412,7 +412,36 @@ return {
                 end
             end,
         },
-        
+        -- 制作时概率触发素材减半（累加触发概率，如 0.25 = 25% 概率）
+        craft_half = {
+            apply = function(inst, val, key)
+                local comp = inst.components.builder
+                if not comp then return end
+
+                if not inst._nikki_craft_half then
+                    inst._nikki_craft_half = SourceModifierList(inst, 0, SourceModifierList.additive)
+
+                    local old_GetIngredients = comp.GetIngredients
+                    comp.GetIngredients = function(self, recname, ...)
+                        local chance = inst._nikki_craft_half:Get()
+                        if chance > 0 and self.ingredientmod == 1 and not self.freebuildmode and math.random() < chance then
+                            self.ingredientmod = 0.5
+                            local materials, discounted = old_GetIngredients(self, recname, ...)
+                            self.ingredientmod = 1
+                            return materials, discounted
+                        end
+                        return old_GetIngredients(self, recname, ...)
+                    end
+                end
+
+                inst._nikki_craft_half:SetModifier(key, val, key)
+            end,
+            remove = function(inst, key)
+                if inst._nikki_craft_half then
+                    inst._nikki_craft_half:RemoveModifier(key, key)
+                end
+            end
+        },
     },
     -- ========================================================
     -- 自定义基础消耗资源池 (Resources)
