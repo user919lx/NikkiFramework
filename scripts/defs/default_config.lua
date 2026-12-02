@@ -377,6 +377,42 @@ return {
                 end
             end
         },
+        -- 精神回复 （每秒数值，月岛/启蒙地带自动正负反转）
+        sanity_regen = {
+            apply = function(inst, val, key)
+                local sanity = inst.components.sanity
+                if not sanity or not sanity.externalmodifiers then return end
+
+                if not inst._nikki_dapperness then
+                    inst._nikki_dapperness = SourceModifierList(inst, 0, SourceModifierList.additive)
+
+                    local function SyncDapperness()
+                        local total = inst._nikki_dapperness:Get()
+                        if total == 0 then
+                            sanity.externalmodifiers:RemoveModifier(inst, "nikki_dapperness")
+                            return
+                        end
+                        local rate = sanity:IsLunacyMode() and -total or total
+                        sanity.externalmodifiers:SetModifier(inst, rate, "nikki_dapperness")
+                    end
+
+                    inst._nikki_sync_dapperness = SyncDapperness
+                    inst:ListenForEvent("sanitymodechanged", SyncDapperness)
+                end
+
+                inst._nikki_dapperness:SetModifier(key, val, key)
+                inst._nikki_sync_dapperness()
+            end,
+            remove = function(inst, key)
+                if inst._nikki_dapperness then
+                    inst._nikki_dapperness:RemoveModifier(key, key)
+                    if inst._nikki_sync_dapperness then
+                        inst._nikki_sync_dapperness()
+                    end
+                end
+            end,
+        },
+        
     },
     -- ========================================================
     -- 自定义基础消耗资源池 (Resources)
