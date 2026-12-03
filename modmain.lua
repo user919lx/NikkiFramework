@@ -34,6 +34,11 @@ AddModRPCHandler("NikkiFramework", "TryExecuteSkill", function(player, skill_id,
     end
     skill_comp:TryExecute(skill_id, { target = target, pos = pos, is_rpc = true })
 end)
+AddClientModRPCHandler("NikkiFramework", "ShowFailText", function(msg)
+    if GLOBAL.ThePlayer and type(msg) == "string" and msg ~= "" then
+        NikkiManager:ShowClientFailText(GLOBAL.ThePlayer, msg)
+    end
+end)
 
 -- 实现 瞄准Mode=pos的任意action state转换
 local function HookCastAOEHandler(sg)
@@ -44,7 +49,8 @@ local function HookCastAOEHandler(sg)
         -- 重写 deststate 函数
         old_handler.deststate = function(inst, action)
             local invobject = action.invobject
-            local nikki_aoe_state = invobject and invobject.prefab == "nikki_spell_caster" and invobject._nikki_aoe_state
+            local nikki_aoe_state = invobject and invobject.prefab == "nikki_spell_caster" and invobject
+                ._nikki_aoe_state
             if nikki_aoe_state then
                 -- 如果是函数则执行，如果是字符串则直接返回
                 if type(nikki_aoe_state) == "function" then
@@ -253,7 +259,7 @@ if not GLOBAL.TheNet:IsDedicated() then
                     toggle_callback,
                     64,
                     initial_checked,
-                    "切换射程指示器"
+                    GLOBAL.STRINGS.NIKKI_FRAMEWORK.UI.RANGE_TOGGLE
                 ))
             end
 
@@ -294,6 +300,12 @@ if not GLOBAL.TheNet:IsDedicated() then
                     self._nikki_badges[i]:Close()
                 end
             end
+        end
+    end)
+    AddClassPostConstruct("widgets/controls", function(self)
+        if self.owner and self.owner:HasTag("nikki_framework") then
+            local NikkiFailText = require("widgets/nikki_fail_text")
+            self.nikki_fail_text = self:AddChild(NikkiFailText(self.owner))
         end
     end)
 end

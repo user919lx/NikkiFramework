@@ -1,13 +1,14 @@
 -- scripts/nikki_manager.lua
 local log = require("utils/log")
+local NikkiString = require("utils/nikki_string")
+local json = require("json")
+
 local EffectResolver = require("resolvers/effect_resolver")
 local SkillResolver = require("resolvers/skill_resolver")
 local StateResolver = require("resolvers/state_resolver")
 local TriggerResolver = require("resolvers/trigger_resolver")
 local ModifierAdapter = require("adapters/modifier_adapter")
 local ResourceAdapter = require("adapters/resource_adapter")
-local json = require("json")
-
 
 
 -- ============================================================
@@ -81,6 +82,18 @@ local function MakeClickOverride(is_right_click)
     end
 end
 
+local function DeepMerge(target, source)
+    if type(target) ~= "table" or type(source) ~= "table" then
+        return
+    end
+    for k, v in pairs(source) do
+        if type(v) == "table" and type(target[k]) == "table" then
+            DeepMerge(target[k], v)
+        else
+            target[k] = v
+        end
+    end
+end
 -- ============================================================
 -- 统一管理器（全局单例）
 -- ============================================================
@@ -234,6 +247,14 @@ end
 function NikkiManager:_LoadDefs(config)
     local defs = config.defs
     if not defs then return end
+
+    -- 0. 优先加载并合并本地化字符串（提供差量覆写与框架兜底）
+    if defs.strings then
+        local ok, lang = NikkiString.LoadFrameworkStrings(defs.strings, config.lang)
+        if ok then
+            log.debug("[NikkiManager] Loaded strings for language '%s'.", tostring(lang))
+        end
+    end
 
     local effect_resolver = self:GetResolver("effect")
     local skill_resolver = self:GetResolver("skill")
@@ -532,6 +553,7 @@ function NikkiManager:_BuildSubSkillDef(skill_id, parent_def, trigger_value)
         on_add = true,           -- 防止重复执行初始化
         on_remove = true,        -- 防止重复清理
         default_triggers = true, -- 防止无限递归
+        on_fail = true,         -- 防止子技能挂载时重复触发主技能的失败回调
         toggle = true,
         client_only = true,
     }
@@ -921,7 +943,15 @@ function NikkiManager:CastVirtualKey(player, virtual_key)
     end
     return false
 end
-
+function NikkiManager:ShowClientFailText(player, msg)
+    if not player or not player:IsValid() or player ~= ThePlayer then
+        return
+    end
+    local controls = player.HUD and player.HUD.controls
+    if controls and controls.nikki_fail_text then
+        controls.nikki_fail_text:ShowMessage(msg)
+    end
+end
 -- 单例出口
 -- ============================================================
 local instance = nil

@@ -313,7 +313,14 @@ function SkillResolver:_BuildSpellItem(skill_id)
                         end
                         local caster_comp = doer.components.nikki_skill_caster
                         if caster_comp then
-                            return caster_comp:Execute(skill_id, params)
+                            local ok, reason, _, handled = caster_comp:Execute(skill_id, params)
+                            if not ok then
+                                if handled then
+                                    return true
+                                end
+                                return false, reason
+                            end
+                            return true
                         end
                         caster._nikki_aoe_state = nil
                         return false, "NO_CASTER_COMP"

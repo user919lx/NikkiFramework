@@ -6,6 +6,7 @@ local all_actions = {
         fn = function(act)
             local doer = act.doer
             if doer == nil or not doer.components.nikki_skill_caster then
+                log.warn("[ACTIONS.NIKKI_SKILL] Invalid doer or missing nikki_skill_caster: %s", tostring(doer))
                 return false, "NO_SKILL_CASTER_COMPONENT"
             end
             local params = {
@@ -15,7 +16,14 @@ local all_actions = {
                 doer = act.doer,
                 invobject = act.invobject,
             }
-            return doer.components.nikki_skill_caster:Execute(act._skill_id, params)
+            local ok, reason, _, handled = doer.components.nikki_skill_caster:Execute(act._skill_id, params)
+            if not ok then
+                if handled then
+                    return true -- 已通过 FollowText 或 on_fail 给过反馈，吞掉原版 actionfail 说话
+                end
+                return false, reason
+            end
+            return true
         end,
         state = function(inst, act)
             local state = "throw"

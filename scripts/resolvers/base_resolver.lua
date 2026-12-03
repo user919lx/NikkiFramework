@@ -1,6 +1,6 @@
 -- scripts/resolvers/base_resolver.lua
 local log = require("utils/log")
-
+local NikkiString = require("utils/nikki_string")
 local BaseResolver = Class(function(self, defs)
     self.defs = {}
     self:AddDefs(defs)
@@ -67,20 +67,10 @@ function BaseResolver:GetDisplayName(id)
     end
 
     local resolver_type = self._resolver_type or "unknown"
-    local str_table = STRINGS and STRINGS.NIKKI_FRAMEWORK
     local type_key = resolver_type:upper() .. "S"
-    if str_table then
-        local type_str_table = str_table[type_key]
-        if type_str_table and type_str_table[id] and type_str_table[id].name then
-            return type_str_table[id].name
-        end
-    end
+    local fallback = (def.name and def.name ~= "") and def.name or self:_GetDefaultName(id)
 
-    if def.name and def.name ~= "" then
-        return def.name
-    end
-
-    return self:_GetDefaultName(id)
+    return NikkiString.GetLocalizedName(type_key, id, fallback)
 end
 
 --- 获取默认名称（子类可重写）
