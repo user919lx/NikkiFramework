@@ -4,13 +4,13 @@
 
 ## 顶层字段概览
 
-| 字段               | 类型  | 必填 | 说明                 |
-| :----------------- | :---- | :--- | :------------------- |
-| `defs`             | table | 是   | 数据源文件路径       |
-| `apply_to`         | table | 是   | 组件装配目标         |
-| `custom_resources` | table | 否   | 自定义资源注册       |
-| `custom_modifiers` | table | 否   | 自定义属性修饰器注册 |
-
+| 字段               | 类型   | 必填 | 说明                                                                             |
+| :----------------- | :----- | :--- | :------------------------------------------------------------------------------- |
+| `defs`             | table  | 是   | 数据源文件路径                                                                   |
+| `apply_to`         | table  | 是   | 组件装配目标                                                                     |
+| `custom_resources` | table  | 否   | 自定义资源注册                                                                   |
+| `custom_modifiers` | table  | 否   | 自定义属性修饰器注册                                                             |
+| `lang`             | string | 否   | 目标语言代码（`"zh"` / `"zht"` / `"en"`），自动兼容 `"chs"`/`"cht"`，默认 `"zh"` |
 
 ## defs
 
@@ -18,14 +18,16 @@
 
 **类型**：`table`
 
-| 字段            | 类型   | 必填 | 说明                             |
-| :-------------- | :----- | :--- | :------------------------------- |
-| `effect`        | string | 否   | 效果定义文件路径，不含 `.lua`    |
-| `skill`         | string | 否   | 技能定义文件路径，不含 `.lua`    |
-| `state`         | table  | 否   | 形态配置                         |
-| `state.file`    | string | 是   | 形态定义文件路径，不含 `.lua`    |
-| `state.basic`   | string | 是   | 基础形态名，所有形态继承自它     |
-| `state.default` | string | 是   | 默认形态名，实体生成时的初始形态 |
+| 字段            | 类型   | 必填 | 说明                                |
+| :-------------- | :----- | :--- | :---------------------------------- |
+| `effect`        | string | 否   | 效果定义文件路径，不含 `.lua`       |
+| `skill`         | string | 否   | 技能定义文件路径，不含 `.lua`       |
+| `state`         | table  | 否   | 形态配置                            |
+| `state.file`    | string | 是   | 形态定义文件路径，不含 `.lua`       |
+| `state.basic`   | string | 是   | 基础形态名，所有形态继承自它        |
+| `state.default` | string | 是   | 默认形态名，实体生成时的初始形态    |
+| `strings`       | string | 否   | 多语言字典入口文件路径，不含 `.lua` |
+
 
 **路径说明**：路径相对于 `scripts/` 目录。`"defs/effect_defs"` 对应 `scripts/defs/effect_defs.lua`。
 
@@ -39,46 +41,6 @@ defs = {
         file = "defs/state_defs",
         basic = "basic",
         default = "default",
-    }
-}
-```
-
-## apply_to
-
-指定框架组件挂载到哪些实体上。支持按 `prefabs` 精确匹配或按 `tag` 筛选匹配。
-
-**类型**：`table<string, ApplyTarget>`
-
-**层级说明**：
-
-| 层级     | 挂载组件                                                                                       | 适用场景             |
-| :------- | :--------------------------------------------------------------------------------------------- | :------------------- |
-| `player` | nikki_effect + nikki_skill + nikki_skill_trigger + nikki_state + nikki_skillwheel + 自定义资源 | 玩家角色             |
-| `skill`  | nikki_effect + nikki_skill + nikki_skill_trigger + nikki_state + 自定义资源                    | 拥有技能的非玩家角色 |
-| `effect` | nikki_effect                                                                                   | 仅接收效果的实体     |
-
-### ApplyTarget 字段
-
-| 字段      | 类型     | 说明                 |
-| :-------- | :------- | :------------------- |
-| `prefabs` | string[] | 按 prefab 名精确匹配 |
-| `tag`     | string   | 按标签匹配           |
-
-`prefabs` 和 `tag` 可同时使用，也可只用其一。
-
-示例：
-
-```lua
-apply_to = {
-    player = {
-        prefabs = { "wilson", "wendy" },
-        tag = "player",
-    },
-    skill = {
-        prefabs = { "deerclops" },
-    },
-    effect = {
-        tag = "_combat",
     }
 }
 ```
@@ -337,5 +299,75 @@ return {
             end
         }
     },
+}
+```
+
+
+## strings（多语言本地化）
+
+框架支持声明式多语言覆写。指定 `defs.strings` 与 `lang` 后，框架会在加载阶段自动将对应语言表深度合并至全局 `STRINGS.NIKKI_FRAMEWORK`，缺失字段自动回退到框架内置默认文本。
+
+**显示名称读取优先级**：`defs.strings` 对应词条 > 定义表中的 `def.name` > 默认兜底 `Unnamed <id>`。
+
+**入口文件结构（如 `scripts/defs/strings.lua`）**：
+
+```lua
+return {
+    zh = {
+        SKILLS    = { fireball = "火球术" },
+        EFFECTS   = { brisk = "步调轻盈" },
+        STATES    = { default = "默认形态" },
+        RESOURCES = { mana = "法力" },
+        UI = {
+            RANGE_TOGGLE = "切换射程指示器",
+            WHEEL = { CD = "{cd}秒CD" },
+            FAIL = {
+                ON_COOLDOWN         = "冷却中：{remaining}秒",
+                NOT_ENOUGH_RESOURCE = "{res}不足",
+            },
+        },
+    },
+    en = {
+        SKILLS = { fireball = "Fireball" },
+        -- 未填写的字段自动沿用框架英文默认值
+    },
+}
+## apply_to
+
+指定框架组件挂载到哪些实体上。支持按 `prefabs` 精确匹配或按 `tag` 筛选匹配。
+
+**类型**：`table<string, ApplyTarget>`
+
+**层级说明**：
+
+| 层级     | 挂载组件                                                                                       | 适用场景             |
+| :------- | :--------------------------------------------------------------------------------------------- | :------------------- |
+| `player` | nikki_effect + nikki_skill + nikki_skill_trigger + nikki_state + nikki_skillwheel + 自定义资源 | 玩家角色             |
+| `skill`  | nikki_effect + nikki_skill + nikki_skill_trigger + nikki_state + 自定义资源                    | 拥有技能的非玩家角色 |
+| `effect` | nikki_effect                                                                                   | 仅接收效果的实体     |
+
+### ApplyTarget 字段
+
+| 字段      | 类型     | 说明                 |
+| :-------- | :------- | :------------------- |
+| `prefabs` | string[] | 按 prefab 名精确匹配 |
+| `tag`     | string   | 按标签匹配           |
+
+`prefabs` 和 `tag` 可同时使用，也可只用其一。
+
+示例：
+
+```lua
+apply_to = {
+    player = {
+        prefabs = { "wilson", "wendy" },
+        tag = "player",
+    },
+    skill = {
+        prefabs = { "deerclops" },
+    },
+    effect = {
+        tag = "_combat",
+    }
 }
 ```

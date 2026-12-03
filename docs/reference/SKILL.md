@@ -6,26 +6,27 @@ Skill 代表瞬间影响的能力——按键触发、事件响应、资源消�
 
 ## 字段概览
 
-| 字段             | 类型         | 必填 | 说明                                                          |
-| :--------------- | :----------- | :--- | :------------------------------------------------------------ |
-| name             | string       | 否   | 技能名称，用于 UI 显示                                        |
-| priority         | string       | 否   | 优先级，多用途，决定各种排序                                  |
-| client_only      | boolean      | 否   | true 时仅在客户端尝试执行，不通过 RPC 路由服务端              |
-| fn               | function     | 否   | 核心执行函数，接收 inst, params, def，返回执行结果（boolean） |
-| on_add           | function     | 否   | 技能挂载至实体时调用                                          |
-| on_remove        | function     | 否   | 技能从实体卸载时调用                                          |
-| range            | number       | 否   | 技能射程，用于 BufferedAction 的范围限制及 UI 范围指示        |
-| cost             | table        | 否   | 释放消耗：{ res = "资源ID", amount = 数值 }                   |
-| cd               | number       | 否   | 冷却时间（秒）                                                |
-| required_tags    | string[]     | 否   | 释放所需标签，缺少任一则无法执行，也影响轮盘可用状态          |
-| tags             | string[]     | 否   | 技能挂载时添加、卸载时清除的标签                              |
-| effects          | string[]     | 否   | 技能挂载时连带施加的 Effect 列表，卸载时连带移除              |
-| action           | table        | 否   | 动作交互配置                                                  |
-| wheel            | table        | 否   | 技能轮盘 UI 配置|
-| aoe              | table        | 否   | AOE技能相关配置|
-| targeting        | table        | 否   | 瞄准器配置                                                    |
-| toggle           | string/table | 否   | 开关型技能的语法糖，自动生成与该技能绑定的 Toggle Effect      |
-| default_triggers | table        | 否   | 默认被动触发规则，支持 events 和 actions                      |
+| 字段             | 类型         | 必填 | 说明                                                                                            |
+| :--------------- | :----------- | :--- | :---------------------------------------------------------------------------------------------- |
+| name             | string       | 否   | 技能名称，用于 UI 显示                                                                          |
+| priority         | string       | 否   | 优先级，多用途，决定各种排序                                                                    |
+| client_only      | boolean      | 否   | true 时仅在客户端尝试执行，不通过 RPC 路由服务端                                                |
+| fn               | function     | 否   | 核心执行函数，接收 inst, params, def，返回执行结果（boolean）                                   |
+| on_add           | function     | 否   | 技能挂载至实体时调用                                                                            |
+| on_remove        | function     | 否   | 技能从实体卸载时调用                                                                            |
+| `on_fail`        | function     | 否   | 技能校验或执行失败时的回调：`function(inst, reason, data, def)`，返回 `true` 拦截默认飘字与台词 |
+| range            | number       | 否   | 技能射程，用于 BufferedAction 的范围限制及 UI 范围指示                                          |
+| cost             | table        | 否   | 释放消耗：{ res = "资源ID", amount = 数值 }                                                     |
+| cd               | number       | 否   | 冷却时间（秒）                                                                                  |
+| required_tags    | string[]     | 否   | 释放所需标签，缺少任一则无法执行，也影响轮盘可用状态                                            |
+| tags             | string[]     | 否   | 技能挂载时添加、卸载时清除的标签                                                                |
+| effects          | string[]     | 否   | 技能挂载时连带施加的 Effect 列表，卸载时连带移除                                                |
+| action           | table        | 否   | 动作交互配置                                                                                    |
+| wheel            | table        | 否   | 技能轮盘 UI 配置                                                                                |
+| aoe              | table        | 否   | AOE技能相关配置                                                                                 |
+| targeting        | table        | 否   | 瞄准器配置                                                                                      |
+| toggle           | string/table | 否   | 开关型技能的语法糖，自动生成与该技能绑定的 Toggle Effect                                        |
+| default_triggers | table        | 否   | 默认被动触发规则，支持 events 和 actions                                                        |
 
 ## 回调函数详解
 
@@ -92,6 +93,29 @@ fn = function(inst, params, def)
         return true
     end
     return false, "INVALID_TARGET"
+end,
+```
+
+## on_fail（失败回调与提示拦截）
+
+当技能因冷却、缺少标签、资源不足或 `fn` 返回 `false, reason` 而失败时触发。
+
+- **签名**：`function(inst, reason, data, def)`
+- **内置 `reason` 枚举**：
+  - `"ON_COOLDOWN"`：`data = { remaining = 剩余秒数 }`
+  - `"MISSING_TAG"`：`data = { tag = 缺失的标签名 }`
+  - `"NOT_ENOUGH_RESOURCE"`：`data = { res = 资源ID, required = 需求量, current = 当前值 }`
+  - 自定义拒绝：对应 `fn` 返回的第二个参数 `reject_reason` 与第三个参数 `reject_data`
+- **返回值**：返回 `true` 表示业务侧已自行处理反馈（如播放角色台词），框架将**跳过默认的头顶红色飘字**，同时在 `CASTAOE` 动作中吞掉原版 `ACTIONFAIL` 台词避免双重提示。
+
+```lua
+on_fail = function(inst, reason, data, def)
+    if reason == "MISSING_TAG" and data and data.tag == "has_redhood_gun" then
+        if inst.components.talker then
+            inst.components.talker:Say("需要先装备猎枪才能装填爆裂弹。")
+        end
+        return true
+    end
 end,
 ```
 
@@ -273,15 +297,16 @@ return {
 
 ### aoe (空间几何与预筛选)
 
-| 字段       | 类型   | 说明                                                                              |
-| :--------- | :----- | :-------------------------------------------------------------------------------- |
-| `anchor`   | string | 交互锚定方式：`"point"`（点选）、`"self"`（以自身为中心）、`"dir"`（朝向/线形）。 |
-| `radius`   | number | 圆形作用半径。若不填且锚点非 `dir`，则回退使用技能顶层的 `range`。                |
+| 字段       | 类型   | 说明                                                                                                            |
+| :--------- | :----- | :-------------------------------------------------------------------------------------------------------------- |
+| `anchor`   | string | 交互锚定方式：`"point"`（点选）、`"self"`（以自身为中心）、`"dir"`（朝向/线形）。                               |
+| `radius`   | number | 圆形作用半径。若不填且锚点非 `dir`，则回退使用技能顶层的 `range`。                                              |
 | `selector` | table  | 目标预筛选器，包含三个可选数组：`must_have`、`must_have_one_of`、`cant_have`，以及一个可选函数参数`filter_fn`。 |
 
 filter_fn 是一个布尔函数，签名为 `function(target, inst, origin)`，用于对每个候选实体进行自定义判定。`inst` 是施法者实体，`origin` 是Vector3类型，表示施法点位置。由于筛选结果会以圆圈展示在目标脚下，因此这个函数也会在Client端执行。如果涉及到组件相关的访问，请使用replica，确保在Client和Server端的运行结果一致。
 
 用例如下
+
 ```lua
 filter_fn = function(target, inst, origin)
     -- 只允许选中血量低于50%的敌人
@@ -291,9 +316,7 @@ end
 
 ```
 
-
 > **机制说明**：只要配置了 `aoe` 字段，且 `selector` 有效（非 `dir` 模式），框架会在施法结算时自动通过 `search_fn` 采集空间范围内的合法实体，并注入到 `fn` 的 `params.targets` 中。
-
 
 ### targeting (底层瞄准器定制)
 

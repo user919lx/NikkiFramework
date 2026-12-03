@@ -286,3 +286,4 @@ return {
   - [Skill 手册](../reference/SKILL.md)
   - [State 手册](../reference/STATE.md)
   - [SkillWheel 手册](../reference/SKILLWHEEL.md)
+- 多语言本地化：见 [Config 手册 - strings](../reference/CONFIG.md#strings多语言本地化)
