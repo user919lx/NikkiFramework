@@ -128,6 +128,46 @@ function EffectResolver:OnDefAdded(id, def)
         def.aura = nil
     end
 
+if type(def.cancel_events) == "table" and next(def.cancel_events) ~= nil then
+        local cancel_events = def.cancel_events
+        local old_on_apply = def.on_apply
+        def.on_apply = function(inst, context)
+            if old_on_apply then
+                old_on_apply(inst, context)
+            end
+
+            if not context._cancel_listeners then
+                context._cancel_listeners = {}
+                for event_name, cond in pairs(cancel_events) do
+                    local listener = function(src, data)
+                        local should_cancel = (cond == true)
+                            or (type(cond) == "function" and cond(inst, data, context) == true)
+                        if should_cancel and inst.components.nikki_effect then
+                            inst.components.nikki_effect:Remove(id, true)
+                        end
+                    end
+                    inst:ListenForEvent(event_name, listener)
+                    context._cancel_listeners[event_name] = listener
+                end
+            end
+        end
+
+        local old_on_remove = def.on_remove
+        def.on_remove = function(inst, context)
+            if context._cancel_listeners then
+                for event_name, listener in pairs(context._cancel_listeners) do
+                    inst:RemoveEventCallback(event_name, listener)
+                end
+                context._cancel_listeners = nil
+            end
+
+            if old_on_remove then
+                old_on_remove(inst, context)
+            end
+        end
+        def.cancel_events = nil
+    end
+
     if def.mods then
         local max_layers = def.stack and def.stack.max or 1
         def._compiled_mods = {}
