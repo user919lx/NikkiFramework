@@ -22,7 +22,7 @@ Effect 代表**持续影响的能力**——移速加成、属性修改、周期
 | `on_remove`       | function | 否   | 移除时回调                                          |
 | `on_layer_update` | function | 否   | 层数变化时回调                                      |
 | `fn`              | function | 否   | 每帧回调                                            |
-
+| `cancel_events`   | table    | 否   | 声明式事件打断配置，满足条件时自动移除该 Effect     |
 
 可在 def 中自定义字段，在回调函数中通过 `context.def` 参数访问。
 ```lua
@@ -329,6 +329,35 @@ end,
 | `:GetTotalRemain()` | 总剩余时间                    |
 | `:GetNextRemain()`  | 最近一层的剩余时间            |
 
+
+## cancel_events（事件打断）
+
+声明式自动移除配置。框架**仅在 Effect 激活期间**动态监听指定实体事件，满足条件时自动强制移除该 Effect（无常驻监听开销）。
+
+- **键名**：监听的实体事件名（如 `"unequip"`、`"attacked"`、`"death"`）。
+- **键值**：`true`（事件触发即移除）或判定函数 `function(inst, data, context)`（返回 `true` 时移除，可通过 `context.def.params` 读取配置参数）。
+
+```lua
+-- 1. 任意受击即解除（如隐身、冥想状态）
+stealth = {
+    duration = 15,
+    cancel_events = {
+        attacked = true,
+    },
+},
+
+-- 2. 条件判定解除（如卸下指定武器时解除附魔）
+blast_round = {
+    stack = { mode = "toggle" },
+    params = { related_weapon = "nikki_redhood_gun" },
+    cancel_events = {
+        unequip = function(inst, data, context)
+            local weapon = context.def.params and context.def.params.related_weapon
+            return data and data.item and data.item.prefab == weapon
+        end,
+    },
+},
+```
 
 ## 完整示例
 
