@@ -475,6 +475,46 @@ function NikkiManager:_ProcessToggle(skill_id, def)
         local effect_id = GenerateToggleEffectId(skill_id)
         local effect_def = def.toggle
         effect_def.stack = { mode = "toggle" }
+
+        if type(effect_def.cancel_events) == "table" and next(effect_def.cancel_events) ~= nil then
+            local cancel_events = effect_def.cancel_events
+            local old_on_apply = effect_def.on_apply
+            local old_on_remove = effect_def.on_remove
+
+            effect_def.on_apply = function(inst, context)
+                if old_on_apply then
+                    old_on_apply(inst, context)
+                end
+
+                context._cancel_listeners = {}
+                for event_name, cond in pairs(cancel_events) do
+                    local listener = function(src, data)
+                        local should_cancel = (cond == true)
+                            or (type(cond) == "function" and cond(inst, data, def) == true)
+                        if should_cancel then
+                            self:RemoveEffect(inst, effect_id)
+                        end
+                    end
+                    inst:ListenForEvent(event_name, listener)
+                    context._cancel_listeners[event_name] = listener
+                end
+            end
+
+            effect_def.on_remove = function(inst, context)
+                if context._cancel_listeners then
+                    for event_name, listener in pairs(context._cancel_listeners) do
+                        inst:RemoveEventCallback(event_name, listener)
+                    end
+                    context._cancel_listeners = nil
+                end
+
+                if old_on_remove then
+                    old_on_remove(inst, context)
+                end
+            end
+        end
+        effect_def.cancel_events = nil
+
         return { effect_id = effect_id, effect_def = effect_def }
     else
         log.error("[NikkiManager] Skill '%s' has invalid toggle type: expected string or table.", skill_id)
