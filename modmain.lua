@@ -3,7 +3,6 @@ local is_debug_mode = GetModConfigData("debug_mode")
 if is_debug_mode then
     log.set_level("debug")
 end
-require("strings/nikki_framework")
 
 PrefabFiles = {
     "nikki_spell_caster",
@@ -259,7 +258,7 @@ if not GLOBAL.TheNet:IsDedicated() then
                     toggle_callback,
                     64,
                     initial_checked,
-                    GLOBAL.STRINGS.NIKKI_FRAMEWORK.UI.RANGE_TOGGLE
+                    NikkiManager:GetStringByPath("UI.RANGE_TOGGLE", "Toggle Range Indicator")
                 ))
             end
 

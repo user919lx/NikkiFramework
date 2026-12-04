@@ -371,6 +371,9 @@ end
 
 -- 构建轮盘Item
 function SkillResolver:BuildWheelItemsByIds(skill_ids)
+    local NikkiManager = require("nikki_manager")
+    local mgr = NikkiManager.GetInstance()
+
     local items = {}
     for _, skill_id in ipairs(skill_ids) do
         local def = self:GetDef(skill_id)
@@ -389,34 +392,30 @@ function SkillResolver:BuildWheelItemsByIds(skill_ids)
                 end
             end
             if not item.label then
-                local fw_str    = STRINGS.NIKKI_FRAMEWORK or {}
-                local wheel_str = (fw_str.UI and fw_str.UI.WHEEL) or {}
-                local res_map   = fw_str.RESOURCES or {}
-
                 local base_name = self:GetDisplayName(skill_id)
                 local parts     = {}
 
                 if def.cost and def.cost.amount and def.cost.amount > 0 then
                     local res_key  = def.cost.res or ""
-                    local res_name = res_map[res_key] or res_key
-                    local cost_fmt = wheel_str.COST or "{amount} {res}"
-                    table.insert(parts, subfmt(cost_fmt, {
+                    local res_name = mgr:GetEntityName("RESOURCES", res_key, res_key)
+                    local cost_fmt = mgr:GetStringByPath("UI.WHEEL.COST", "{amount} {res}")
+                    table.insert(parts, mgr:FormatText(cost_fmt, {
                         amount = def.cost.amount,
                         res    = res_name,
                     }))
                 end
 
                 if def.cd and def.cd > 0 then
-                    local cd_fmt = wheel_str.CD or "CD {cd}s"
-                    table.insert(parts, subfmt(cd_fmt, {
+                    local cd_fmt = mgr:GetStringByPath("UI.WHEEL.CD", "{cd}s CD")
+                    table.insert(parts, mgr:FormatText(cd_fmt, {
                         cd = def.cd,
                     }))
                 end
 
                 if #parts > 0 then
-                    local label_fmt = wheel_str.LABEL or "{name}\n({info})"
-                    local sep       = wheel_str.SEP or " · "
-                    item.label      = subfmt(label_fmt, {
+                    local label_fmt = mgr:GetStringByPath("UI.WHEEL.LABEL", "{name}\n({info})")
+                    local sep       = mgr:GetStringByPath("UI.WHEEL.SEP", " · ")
+                    item.label      = mgr:FormatText(label_fmt, {
                         name = base_name,
                         info = table.concat(parts, sep),
                     })
@@ -438,19 +437,49 @@ function SkillResolver:BuildWheelItemsByIds(skill_ids)
     return items
 end
 
+--- 自动推断技能类型徽章（支持 def.wiki.badges 手动覆盖）
+local function InferSkillBadges(def)
+    if type(def.wiki) == "table" and type(def.wiki.badges) == "table" then
+        return def.wiki.badges
+    end
+
+    local badges = {}
+    -- 1. 交互模式主标签
+    if def.is_toggle then
+        table.insert(badges, "toggle")
+    elseif def.fn ~= nil and not def.is_sub then
+        table.insert(badges, "active")
+    elseif not def.is_sub then
+        table.insert(badges, "passive")
+    end
+
+    -- 2. 形态补充标签
+    if def.is_sub then
+        table.insert(badges, "sub")
+    end
+    if def.is_aoe or (def.params and def.params.aoe_range) then
+        table.insert(badges, "aoe")
+    end
+
+    return badges
+end
+
 function SkillResolver:BuildWikiItemsByIds(ids)
     local items = {}
     for _, id in ipairs(ids) do
         local def = self:GetDefCopy(id)
-        if def then
+        if def and not (type(def.wiki) == "table" and def.wiki.hidden) then
             local item = {
                 id = id,
+                badges = InferSkillBadges(def),
                 is_passive = def.fn == nil and true or false,
                 is_toggle = def.is_toggle or false,
+                toggle_effect_id = def.toggle_effect_id,
                 is_wheel = def.is_wheel or false,
                 is_sub = def.is_sub or false,
+                parent_skill = def.parent_skill,
                 client_only = def.client_only or false,
-                -- 挂载
+                -- 挂载与数值
                 sub_skills = def._sub_skills,
                 effects = def.effects,
                 params = def.params,

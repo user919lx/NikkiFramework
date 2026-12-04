@@ -1,6 +1,5 @@
 -- scripts/nikki_manager.lua
 local log = require("utils/log")
-local NikkiString = require("utils/nikki_string")
 local json = require("json")
 
 local EffectResolver = require("resolvers/effect_resolver")
@@ -9,7 +8,6 @@ local StateResolver = require("resolvers/state_resolver")
 local TriggerResolver = require("resolvers/trigger_resolver")
 local ModifierAdapter = require("adapters/modifier_adapter")
 local ResourceAdapter = require("adapters/resource_adapter")
-
 
 -- ============================================================
 -- ID 生成器
@@ -21,10 +19,10 @@ end
 local function GenerateToggleEffectId(skill_id)
     return "_skill_toggle_" .. skill_id
 end
+
 -- ============================================================
 -- 辅助函数
 -- ============================================================
-
 local function RegisterAtlasFromXML(xml_path)
     local atlas = resolvefilepath(xml_path)
     local file = io.open(atlas, "r")
@@ -44,7 +42,6 @@ end
 --- 检查目标是否具有基础交互有效性
 local function IsValidTargetForSkill(target)
     if not target or not target:IsValid() then return false end
-    -- 排除不可交互对象与进入 Limbo 状态（如在背包中、消失中）的实体
     if target:HasTag("INLIMBO") then
         return false
     end
@@ -54,7 +51,6 @@ end
 --- 检查是否需要让位给原版核心交互（如骑乘/上下牛）
 local function ShouldYieldToNativeInteractions(inst, target)
     if not inst.replica.rider then return false end
-    -- 当目标可骑乘、且未被拴住，且满足骑乘标签时，优先让位给骑乘交互
     if target and target:HasTag("rideable") and not target:HasTag("hitched") then
         if not target:HasTag("dogrider_only") or inst:HasTag("dogrider") then
             return true
@@ -82,23 +78,84 @@ local function MakeClickOverride(is_right_click)
     end
 end
 
-local function DeepMerge(target, source)
-    if type(target) ~= "table" or type(source) ~= "table" then
-        return
-    end
-    for k, v in pairs(source) do
-        if type(v) == "table" and type(target[k]) == "table" then
-            DeepMerge(target[k], v)
-        else
-            target[k] = v
+--- 无副作用深拷贝合并（防止污染 require 缓存的兜底原表）
+local function DeepCloneMerge(base, override)
+    local result = {}
+    if type(base) == "table" then
+        for k, v in pairs(base) do
+            result[k] = type(v) == "table" and DeepCloneMerge(v, nil) or v
         end
     end
+    if type(override) == "table" then
+        for k, v in pairs(override) do
+            if type(v) == "table" and type(result[k]) == "table" then
+                result[k] = DeepCloneMerge(result[k], v)
+            elseif type(v) == "table" then
+                result[k] = DeepCloneMerge(v, nil)
+            else
+                result[k] = v
+            end
+        end
+    end
+    return result
 end
+
+--- 检测当前运行环境语言代码
+local function DetectLanguage(explicit_lang)
+    if type(explicit_lang) == "string" and explicit_lang ~= "" then
+        return explicit_lang
+    end
+    if LOC and type(LOC.GetLocaleCode) == "function" then
+        local code = LOC.GetLocaleCode()
+        if code == "zhr" or code == "zh" then
+            return "zh"
+        elseif code == "zht" then
+            return "zht"
+        elseif type(code) == "string" and code ~= "" then
+            return code
+        end
+    end
+    return "en"
+end
+
+--- 加载框架内置单语言兜底文件（scripts/nikki_strings/<lang>.lua）
+local function LoadFrameworkFallbackStrings(lang)
+    if type(lang) ~= "string" or lang == "" then
+        return {}
+    end
+    local ok, data = pcall(require, "nikki_strings/" .. lang)
+    if ok and type(data) == "table" then
+        return data
+    end
+    return {}
+end
+
+--- 解析业务传入的单语言模块（支持路径字符串或直接传入 table）
+local function ResolveStringSource(source)
+    if type(source) == "string" then
+        local ok, data = pcall(require, source)
+        if ok and type(data) == "table" then
+            return data
+        else
+            log.warn("[NikkiManager] Failed to require string file '%s': %s", source, tostring(data))
+            return {}
+        end
+    elseif type(source) == "table" then
+        return source
+    end
+    return {}
+end
+
 -- ============================================================
 -- 统一管理器（全局单例）
 -- ============================================================
 local NikkiManager = Class(function(self)
     self.resolvers = {}
+
+    -- 本地化托管状态
+    self.lang = "zh"
+    self.strings = {}
+    self._custom_string_sources = {} -- 保留各语言配置源，供多语言 Wiki 导出复用
 
     self._settings_file = "nikki_framework_settings"
     self._settings = {
@@ -120,8 +177,12 @@ function NikkiManager:Init(env)
     self:_LoadSettings()
     self:_InstallTriggerHooks(env)
 
+    -- 预加载默认兜底语言包，保证即便尚未调用 RegisterMod 也能安全读取文本
+    self.lang = DetectLanguage(nil)
+    self.strings = self:BuildLocaleBundle(self.lang)
+
     self._is_initialized = true
-    log.info("[NikkiManager] Framework initialized.")
+    log.info("[NikkiManager] Framework initialized (lang=%s).", tostring(self.lang))
 end
 
 function NikkiManager:RegisterMod(config, mod_env)
@@ -138,6 +199,7 @@ function NikkiManager:RegisterMod(config, mod_env)
         return
     end
 
+    self:_LoadStrings(config)
     self:_RegisterExtensions(config, mod_env)
     self:_LoadDefs(config)
     self:_LoadFrameworkResources(config, mod_env)
@@ -154,6 +216,148 @@ function NikkiManager:_CreateResolvers()
     }
 end
 
+-- ============================================================
+-- 本地化托管与查询 API
+-- ============================================================
+function NikkiManager:_LoadStrings(config)
+    self.lang = DetectLanguage(config.lang)
+
+    -- 兼容 config.strings 与 config.defs.strings 两种传入位置
+    local raw_strings = config.strings or (config.defs and config.defs.strings)
+    self._custom_string_sources = {}
+
+    if type(raw_strings) == "table" then
+        -- 判断是否为分语言映射表（如 { zh = "defs/strings/zh", en = "defs/strings/en" } 或 { zh = {...} }）
+        local is_lang_map = false
+        for k, _ in pairs(raw_strings) do
+            if k == "zh" or k == "en" or k == "zht" or k == "ja" or k == "ko" or k == "ru" then
+                is_lang_map = true
+                break
+            end
+        end
+
+        if is_lang_map then
+            for lang_code, src in pairs(raw_strings) do
+                self._custom_string_sources[lang_code] = ResolveStringSource(src)
+            end
+        else
+            -- 兼容单语言扁平表直接挂载到当前检测语言
+            self._custom_string_sources[self.lang] = raw_strings
+        end
+    elseif type(raw_strings) == "string" then
+        -- 兼容单文件路径（如 defs.strings = "defs/nikki_strings"）
+        local loaded = ResolveStringSource(raw_strings)
+        if loaded.zh or loaded.en or loaded.zht then
+            for lang_code, tbl in pairs(loaded) do
+                if type(tbl) == "table" then
+                    self._custom_string_sources[lang_code] = tbl
+                end
+            end
+        else
+            self._custom_string_sources[self.lang] = loaded
+        end
+    end
+
+    self.strings = self:BuildLocaleBundle(self.lang)
+    log.debug("[NikkiManager] Loaded strings for language '%s'.", tostring(self.lang))
+end
+
+--- 构建指定语言的完整合并文本包（同时用于游戏内运行时和百科多语言导出）
+function NikkiManager:BuildLocaleBundle(lang)
+    local target_lang = lang or self.lang or "en"
+
+    -- 1. 英文作为最底层全局基准兜底
+    local base_fallback = LoadFrameworkFallbackStrings("en")
+    -- 2. 目标语言框架兜底（如 nikki_strings/zh.lua；若 zht 缺失则回退 zh）
+    local lang_fallback = {}
+    if target_lang ~= "en" then
+        lang_fallback = LoadFrameworkFallbackStrings(target_lang)
+        if next(lang_fallback) == nil and target_lang == "zht" then
+            lang_fallback = LoadFrameworkFallbackStrings("zh")
+        end
+    end
+    -- 3. 业务侧自定义词条覆盖
+    local user_layer = self._custom_string_sources[target_lang]
+        or (target_lang == "zht" and self._custom_string_sources["zh"])
+        or {}
+
+    local merged = DeepCloneMerge(base_fallback, lang_fallback)
+    merged = DeepCloneMerge(merged, user_layer)
+
+    -- 4. 自动将 SKILLS[skill_id].toggle 展开注册到 EFFECTS["_skill_toggle_" .. skill_id]
+    merged.EFFECTS = merged.EFFECTS or {}
+    if type(merged.SKILLS) == "table" then
+        for skill_id, skill_entry in pairs(merged.SKILLS) do
+            if type(skill_entry) == "table" and type(skill_entry.toggle) == "table" then
+                local toggle_eff_id = GenerateToggleEffectId(skill_id)
+                if merged.EFFECTS[toggle_eff_id] == nil then
+                    merged.EFFECTS[toggle_eff_id] = DeepCloneMerge(skill_entry.toggle, nil)
+                end
+            end
+        end
+    end
+
+    return merged
+end
+
+--- 获取当前激活语言的完整文本表
+function NikkiManager:GetStrings()
+    return self.strings
+end
+
+--- 按点路径读取文本（如 "UI.WHEEL.COST" 或 "UI.FAIL.ON_COOLDOWN"）
+function NikkiManager:GetStringByPath(path, fallback)
+    if type(path) ~= "string" then return fallback end
+    local cur = self.strings
+    for seg in path:gmatch("[^%.]+") do
+        if type(cur) ~= "table" then
+            return fallback
+        end
+        cur = cur[seg]
+    end
+    return cur ~= nil and cur or fallback
+end
+
+--- 统一读取实体名称（兼容纯字符串 "迸火" 与 { name = "迸火", desc = "..." } 组合表）
+--- category: "SKILLS" | "EFFECTS" | "STATES" | "RESOURCES"
+function NikkiManager:GetEntityName(category, id, fallback)
+    if not category or not id then return fallback end
+    local bucket = self.strings and self.strings[category]
+    local entry = bucket and bucket[id]
+    if type(entry) == "table" then
+        return entry.name or fallback or tostring(id)
+    elseif type(entry) == "string" then
+        return entry
+    end
+    return fallback or tostring(id)
+end
+
+--- 统一读取完整实体本地化对象（返回规范化后的 { name, desc, ... } 或 nil）
+function NikkiManager:GetEntityEntry(category, id)
+    if not category or not id then return nil end
+    local bucket = self.strings and self.strings[category]
+    local entry = bucket and bucket[id]
+    if type(entry) == "table" then
+        return entry
+    elseif type(entry) == "string" then
+        return { name = entry }
+    end
+    return nil
+end
+
+--- 轻量模板插值（供轮盘标签、失败飘字等运行时文本格式化使用）
+function NikkiManager:FormatText(template, vars)
+    if type(template) ~= "string" then return "" end
+    if type(vars) ~= "table" then return template end
+    return (template:gsub("{([%w_]+)}", function(key)
+        local val = vars[key]
+        return val ~= nil and tostring(val) or ("{" .. key .. "}")
+    end))
+end
+
+-- ============================================================
+-- 触发器底层钩子
+-- ============================================================
 function NikkiManager:_InstallTriggerHooks(env)
     if self._hooks_installed then
         log.warn("[NikkiManager] Trigger hooks already installed.")
@@ -228,6 +432,9 @@ function NikkiManager:_InstallTriggerHooks(env)
     log.info("[NikkiManager] Trigger hooks installed.")
 end
 
+-- ============================================================
+-- 扩展与定义加载
+-- ============================================================
 function NikkiManager:_RegisterExtensions(config, mod_env)
     if config.custom_resources then
         for res_id, config_data in pairs(config.custom_resources) do
@@ -247,14 +454,6 @@ end
 function NikkiManager:_LoadDefs(config)
     local defs = config.defs
     if not defs then return end
-
-    -- 0. 优先加载并合并本地化字符串（提供差量覆写与框架兜底）
-    if defs.strings then
-        local ok, lang = NikkiString.LoadFrameworkStrings(defs.strings, config.lang)
-        if ok then
-            log.debug("[NikkiManager] Loaded strings for language '%s'.", tostring(lang))
-        end
-    end
 
     local effect_resolver = self:GetResolver("effect")
     local skill_resolver = self:GetResolver("skill")
@@ -290,6 +489,7 @@ function NikkiManager:_LoadDefs(config)
                             return true
                         end
                         def.is_toggle = true
+                        def.toggle_effect_id = toggle_result.effect_id
                         def.toggle = nil
                     end
 
@@ -346,7 +546,6 @@ function NikkiManager:_LoadFrameworkResources(config, mod_env)
     local AddComponentAction = getAPI("AddComponentAction")
     local AddStategraphState = getAPI("AddStategraphState")
     local AddStategraphEvent = getAPI("AddStategraphEvent")
-    local RegisterInventoryItemAtlas = getAPI("RegisterInventoryItemAtlas")
     local ActionHandler = getAPI("ActionHandler") or ActionHandler
     local EventHandler = getAPI("EventHandler") or EventHandler
 
@@ -458,12 +657,12 @@ function NikkiManager:_LoadFrameworkResources(config, mod_env)
     end
 
     if defs.images then
-    loadFile(defs.images, function(images_data)
-        for _, atlas_path in ipairs(images_data) do
-            RegisterAtlasFromXML(atlas_path)
-        end
-    end)
-end
+        loadFile(defs.images, function(images_data)
+            for _, atlas_path in ipairs(images_data) do
+                RegisterAtlasFromXML(atlas_path)
+            end
+        end)
+    end
 end
 
 function NikkiManager:_ProcessToggle(skill_id, def)
@@ -476,7 +675,6 @@ function NikkiManager:_ProcessToggle(skill_id, def)
         local effect_def = def.toggle
         effect_def.stack = { mode = "toggle" }
 
-        -- 若内联 toggle 未单独定义 params，继承父技能的 params 供回调读取
         if effect_def.params == nil and def.params ~= nil then
             effect_def.params = def.params
         end
@@ -546,7 +744,6 @@ end
 function NikkiManager:_BuildSubSkillDef(skill_id, parent_def, trigger_value)
     local sub_def = {}
 
-    -- 【黑名单】：拦截主动机制与挂载副作用
     local BLACKLIST = {
         action = true,
         cost = true,
@@ -554,17 +751,16 @@ function NikkiManager:_BuildSubSkillDef(skill_id, parent_def, trigger_value)
         aoe = true,
         targeting = true,
         wheel = true,
-        effects = true,          -- 防止子技能挂载时重复触发 Effect
-        tags = true,             -- 防止重复挂载 Tag
-        on_add = true,           -- 防止重复执行初始化
-        on_remove = true,        -- 防止重复清理
-        default_triggers = true, -- 防止无限递归
-        on_fail = true,         -- 防止子技能挂载时重复触发主技能的失败回调
+        effects = true,
+        tags = true,
+        on_add = true,
+        on_remove = true,
+        default_triggers = true,
+        on_fail = true,
         toggle = true,
         client_only = true,
     }
 
-    -- 封装黑名单元表：被访问的 key 如果在黑名单里，返回 nil；否则去父表里拿实时数据
     local filtered_mt = {
         __index = function(t, k)
             if not BLACKLIST[k] then
@@ -575,20 +771,16 @@ function NikkiManager:_BuildSubSkillDef(skill_id, parent_def, trigger_value)
     }
 
     if type(trigger_value) == "function" then
-        -- 规则 1：独立的 fn
         sub_def.fn = trigger_value
         setmetatable(sub_def, filtered_mt)
     elseif type(trigger_value) == "table" then
-        -- 无论是有 fn 还是没 fn，开发者手写的属性都要赋给子表自身
         for k, v in pairs(trigger_value) do
             sub_def[k] = v
         end
 
         if trigger_value.fn ~= nil then
-            -- 规则 2：有独立 fn，挂载带黑名单的元表
             setmetatable(sub_def, filtered_mt)
         else
-            -- 规则 3：没有独立 fn，挂载全量放行的元表
             setmetatable(sub_def, { __index = parent_def })
         end
     else
@@ -708,31 +900,25 @@ end
 -- ============================================================
 -- 公开门面 API：初始状态与一键清理
 -- ============================================================
---- 为实体应用初始配置（供内部与外部开发者直接调用）
 function NikkiManager:ApplyInitial(inst, initial_cfg)
     log.debug("[NikkiManager] Applying initial config to %s: %s", tostring(inst), tostring(initial_cfg))
     if not inst or not initial_cfg then return false end
-    -- 1. 初始技能
     if initial_cfg.skills and type(initial_cfg.skills) == "table" and inst.components.nikki_skill then
         log.debug("[NikkiManager] Adding initial skills to %s: %s", tostring(inst), tostring(initial_cfg.skills))
         inst.components.nikki_skill:AddSkills(initial_cfg.skills)
     end
-    -- 2. 初始形态
     if initial_cfg.state and type(initial_cfg.state) == "string" and inst.components.nikki_state then
         log.debug("[NikkiManager] Setting initial state for %s: %s", tostring(inst), tostring(initial_cfg.state))
         inst.components.nikki_state:SetState(initial_cfg.state)
     end
-    -- 3. 初始效果
     if initial_cfg.effects and type(initial_cfg.effects) == "table" and inst.components.nikki_effect then
         log.debug("[NikkiManager] Applying initial effects to %s: %s", tostring(inst), tostring(initial_cfg.effects))
         for _, effect_id in ipairs(initial_cfg.effects) do
             self:ApplyEffect(inst, effect_id, inst)
         end
     end
-    -- 4. 初始按键绑定
     if initial_cfg.keys and type(initial_cfg.keys) == "table" then
         local parsed_keys = {}
-        -- 单次循环：解析键码、缓存结果、并立刻给服务端组件装配
         for k, skill_id in pairs(initial_cfg.keys) do
             local key_code = type(k) == "string" and rawget(_G, k) or k
             parsed_keys[key_code] = skill_id
@@ -740,7 +926,6 @@ function NikkiManager:ApplyInitial(inst, initial_cfg)
                 inst.components.nikki_skill_trigger:Add("keys", key_code, skill_id)
             end
         end
-        -- 抽离 Replica 装配闭包
         local function add_keys_to_replica(_inst, keys)
             if _inst.replica and _inst.replica.nikki_skill_trigger then
                 for key_code, skill_id in pairs(keys) do
@@ -748,7 +933,6 @@ function NikkiManager:ApplyInitial(inst, initial_cfg)
                 end
             end
         end
-        -- 鸭子判定与短轮询兜底
         if inst.replica and inst.replica.nikki_skill_trigger then
             add_keys_to_replica(inst, parsed_keys)
         else
@@ -756,7 +940,6 @@ function NikkiManager:ApplyInitial(inst, initial_cfg)
             local retries = 0
             local task
             task = inst:DoPeriodicTask(0.1, function(_inst)
-                -- 2. 闭包内部捕获外部的 retry_task
                 if not _inst:IsValid() then
                     if task then
                         task:Cancel()
@@ -786,7 +969,6 @@ function NikkiManager:ApplyInitial(inst, initial_cfg)
     return true
 end
 
---- 一键清空实体上所有框架提供的状态、技能和效果
 function NikkiManager:ClearAll(inst)
     if not inst or not inst:IsValid() then return false end
     if inst.components.nikki_effect then inst.components.nikki_effect:Clear() end
@@ -797,7 +979,6 @@ function NikkiManager:ClearAll(inst)
     return true
 end
 
---- 将实体还原到装配时的预设状态
 function NikkiManager:ResetToInitial(inst)
     if not inst or not inst._nikki_initial then return false end
     self:ClearAll(inst)
@@ -897,7 +1078,6 @@ end
 -- ============================================================
 -- Wiki 数据导出 API
 -- ============================================================
-
 function NikkiManager:GetWikiData()
     local effect_resolver = self:GetResolver("effect")
     local skill_resolver = self:GetResolver("skill")
@@ -913,7 +1093,6 @@ function NikkiManager:GetWikiData()
         local triggers = trigger_resolver:GetTriggers(item.id)
         if type(triggers) == "table" and next(triggers) ~= nil then
             item.triggers = triggers
-            -- 如果技能有触发器，并且没有子技能，则标记为被动技能
             if item.is_passive == false and item.is_sub == false and item.sub_skills == nil then
                 item.is_passive = true
             end
@@ -927,12 +1106,37 @@ function NikkiManager:GetWikiData()
     }
 end
 
+--- 获取所有已配置语言（至少包含 zh 与 en）的完整本地化包，供百科多语言切换
+function NikkiManager:GetWikiLocales()
+    local langs = { zh = true, en = true }
+    for lang_code, _ in pairs(self._custom_string_sources) do
+        langs[lang_code] = true
+    end
+
+    local locales = {}
+    for lang_code, _ in pairs(langs) do
+        locales[lang_code] = self:BuildLocaleBundle(lang_code)
+    end
+    return locales
+end
+
 function NikkiManager:ExportWikiData()
-    local data = self:GetWikiData()
-    local success, str = pcall(json.encode, data)
-    if success then
-        TheSim:SetPersistentString("nikki_wiki_data.json", str, false)
-        log.info("[NikkiManager] Successfully exported wiki data to 'nikki_wiki_data.json'")
+    local schema = self:GetWikiData()
+    local ok_schema, schema_str = pcall(json.encode, schema)
+    if ok_schema then
+        TheSim:SetPersistentString("nikki_wiki_schema.json", schema_str, false)
+        log.info("[NikkiManager] Exported wiki schema to 'nikki_wiki_schema.json'")
+    else
+        log.error("[NikkiManager] Failed to encode wiki schema: %s", tostring(schema_str))
+    end
+
+    local locales = self:GetWikiLocales()
+    local ok_locales, locales_str = pcall(json.encode, locales)
+    if ok_locales then
+        TheSim:SetPersistentString("nikki_wiki_locales.json", locales_str, false)
+        log.info("[NikkiManager] Exported wiki locales to 'nikki_wiki_locales.json'")
+    else
+        log.error("[NikkiManager] Failed to encode wiki locales: %s", tostring(locales_str))
     end
 end
 
@@ -949,6 +1153,7 @@ function NikkiManager:CastVirtualKey(player, virtual_key)
     end
     return false
 end
+
 function NikkiManager:ShowClientFailText(player, msg)
     if not player or not player:IsValid() or player ~= ThePlayer then
         return
@@ -958,6 +1163,8 @@ function NikkiManager:ShowClientFailText(player, msg)
         controls.nikki_fail_text:ShowMessage(msg)
     end
 end
+
+-- ============================================================
 -- 单例出口
 -- ============================================================
 local instance = nil

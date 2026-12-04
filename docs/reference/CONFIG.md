@@ -305,33 +305,51 @@ return {
 
 ## strings（多语言本地化）
 
-框架支持声明式多语言覆写。指定 `defs.strings` 与 `lang` 后，框架会在加载阶段自动将对应语言表深度合并至全局 `STRINGS.NIKKI_FRAMEWORK`，缺失字段自动回退到框架内置默认文本。
+框架支持按语言拆分的声明式本地化覆写，所有文本由 `NikkiManager` 内部托管，不污染全局 `STRINGS`。初始化时按 `en` 基准兜底 → 目标语言框架兜底（`nikki_strings/<lang>.lua`）→ 业务自定义词条的顺序自动三层合并。
 
-**显示名称读取优先级**：`defs.strings` 对应词条 > 定义表中的 `def.name` > 默认兜底 `Unnamed <id>`。
+**显示名称读取优先级**：`config.strings[lang]` 对应词条 > 定义表中的 `def.name` > 默认兜底 `Unnamed <id>`。
 
-**入口文件结构（如 `scripts/defs/strings.lua`）**：
+**配置方式（在 `config` 顶层传入 `strings`）**：
+
+```lua
+strings = {
+    zh = "defs/strings/zh",
+    en = "defs/strings/en",
+},
+```
+单语言文件结构示例（scripts/defs/strings/zh.lua）：
 
 ```lua
 return {
-    zh = {
-        SKILLS    = { fireball = "火球术" },
-        EFFECTS   = { brisk = "步调轻盈" },
-        STATES    = { default = "默认形态" },
-        RESOURCES = { mana = "法力" },
-        UI = {
-            RANGE_TOGGLE = "切换射程指示器",
-            WHEEL = { CD = "{cd}秒CD" },
-            FAIL = {
-                ON_COOLDOWN         = "冷却中：{remaining}秒",
-                NOT_ENOUGH_RESOURCE = "{res}不足",
-            },
+    RESOURCES = {
+        mana = { name = "法力", desc = "释放法术消耗的能量。" },
+    },
+    STATES = {
+        default = { name = "默认形态", desc = "基础作战形态。" },
+    },
+    SKILLS = {
+        fireball = {
+            name = "火球术",
+            desc = "发射一枚火球，造成 [dmg]{damage}[/dmg] 点伤害并施加[[effect:scorched]]。",
         },
     },
-    en = {
-        SKILLS = { fireball = "Fireball" },
-        -- 未填写的字段自动沿用框架英文默认值
+    EFFECTS = {
+        scorched = {
+            name = "灼烧",
+            desc = "持续受到火焰伤害。",
+        },
+    },
+    UI = {
+        RANGE_TOGGLE = "切换射程指示器",
+        WHEEL = { CD = "{cd}秒CD" },
+        FAIL = {
+            ON_COOLDOWN         = "冷却中：{remaining}秒",
+            NOT_ENOUGH_RESOURCE = "{res}不足",
+        },
     },
 }
+```
+
 ## apply_to
 
 指定框架组件挂载到哪些实体上。支持按 `prefabs` 精确匹配或按 `tag` 筛选匹配。

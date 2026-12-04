@@ -162,28 +162,27 @@ function NikkiSkillCaster:_RefreshWheel()
 end
 
 function NikkiSkillCaster:_ShowFailText(reason, data)
-    local fw_str   = STRINGS.NIKKI_FRAMEWORK or {}
-    local fail_str = fw_str.UI and fw_str.UI.FAIL
-    local fmt      = fail_str and fail_str[reason]
+    local mgr = NikkiManager.GetInstance()
+    local fmt = mgr:GetStringByPath("UI.FAIL." .. tostring(reason))
     if type(fmt) ~= "string" or fmt == "" then
         return false
     end
 
     local fmt_data = shallowcopy(data or {})
-    if fmt_data.res and fw_str.RESOURCES then
-        fmt_data.res = fw_str.RESOURCES[fmt_data.res] or fmt_data.res
+    if fmt_data.res then
+        fmt_data.res = mgr:GetEntityName("RESOURCES", fmt_data.res, fmt_data.res)
     end
     if type(fmt_data.remaining) == "number" then
         fmt_data.remaining = string.format("%.1f", fmt_data.remaining)
     end
 
-    local msg = subfmt(fmt, fmt_data)
+    local msg = mgr:FormatText(fmt, fmt_data)
     if msg == "" then
         return false
     end
 
     if self.inst ~= nil and self.inst == ThePlayer then
-        NikkiManager.GetInstance():ShowClientFailText(self.inst, msg)
+        mgr:ShowClientFailText(self.inst, msg)
     elseif TheWorld.ismastersim and self.inst.userid then
         SendModRPCToClient(GetClientModRPC("NikkiFramework", "ShowFailText"), self.inst.userid, msg)
     end

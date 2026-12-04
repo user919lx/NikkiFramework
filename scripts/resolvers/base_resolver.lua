@@ -1,6 +1,6 @@
 -- scripts/resolvers/base_resolver.lua
 local log = require("utils/log")
-local NikkiString = require("utils/nikki_string")
+
 local BaseResolver = Class(function(self, defs)
     self.defs = {}
     self:AddDefs(defs)
@@ -57,7 +57,7 @@ end
 -- ============================================================
 
 --- 获取本地化显示名称
---- 优先级：STRINGS > def.name > 默认值
+--- 优先级：NikkiManager.strings > def.name > 默认值
 --- @param id string 资源 ID
 --- @return string 显示名称
 function BaseResolver:GetDisplayName(id)
@@ -70,7 +70,28 @@ function BaseResolver:GetDisplayName(id)
     local type_key = resolver_type:upper() .. "S"
     local fallback = (def.name and def.name ~= "") and def.name or self:_GetDefaultName(id)
 
-    return NikkiString.GetLocalizedName(type_key, id, fallback)
+    -- 延迟 require 避免与 nikki_manager 产生循环依赖
+    local NikkiManager = require("nikki_manager")
+    return NikkiManager.GetInstance():GetEntityName(type_key, id, fallback)
+end
+
+--- 获取本地化描述模板（供游戏内 UI 或百科预览使用）
+--- 优先级：NikkiManager.strings > def.desc > ""
+--- @param id string 资源 ID
+--- @return string 描述文本
+function BaseResolver:GetDisplayDesc(id)
+    local def = self:GetDef(id)
+    local fallback = (def and type(def.desc) == "string") and def.desc or ""
+
+    local resolver_type = self._resolver_type or "unknown"
+    local type_key = resolver_type:upper() .. "S"
+
+    local NikkiManager = require("nikki_manager")
+    local entry = NikkiManager.GetInstance():GetEntityEntry(type_key, id)
+    if entry and type(entry.desc) == "string" then
+        return entry.desc
+    end
+    return fallback
 end
 
 --- 获取默认名称（子类可重写）
@@ -79,6 +100,5 @@ end
 function BaseResolver:_GetDefaultName(id)
     return string.format("Unnamed %s", id)
 end
-
 
 return BaseResolver

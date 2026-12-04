@@ -128,7 +128,7 @@ function EffectResolver:OnDefAdded(id, def)
         def.aura = nil
     end
 
-if type(def.cancel_events) == "table" and next(def.cancel_events) ~= nil then
+    if type(def.cancel_events) == "table" and next(def.cancel_events) ~= nil then
         local cancel_events = def.cancel_events
         local old_on_apply = def.on_apply
         def.on_apply = function(inst, context)
@@ -205,7 +205,7 @@ function EffectResolver:BuildWikiItemsByIds(ids)
     local items = {}
     for _, id in ipairs(ids) do
         local def = self:GetDef(id)
-        if def then
+        if def and not (type(def.wiki) == "table" and def.wiki.hidden) then
             table.insert(items, {
                 id = id,
                 duration = def.duration,
@@ -215,6 +215,7 @@ function EffectResolver:BuildWikiItemsByIds(ids)
                 drain = def.drain,
                 regen = def.regen,
                 cost = def.cost,
+                params = def.params, -- 新增：供 {param} 与 {effect:id.xxx} 插值读取
                 is_aura = def.is_aura or false,
             })
         end
