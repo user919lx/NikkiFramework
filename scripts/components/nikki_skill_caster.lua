@@ -193,14 +193,21 @@ end
 function NikkiSkillCaster:_Fail(skill_id, def, reason, data)
     log.debug("[NikkiSkillCaster] Execute skill '%s' failed: %s", tostring(skill_id), tostring(reason))
 
-    -- 1. 优先执行技能自定义 on_fail（返回 true 表示已自行提示，跳过默认 FollowText）
+    -- 1. 优先执行技能自定义 on_fail
+    --    - 返回 true：已自行处理反馈（如播放动作/音效），跳过默认 FollowText
+    --    - 返回 string：重映射失败 reason（可选附带新 data），继续走默认 UI FollowText 通道
     local handled = false
     if def and type(def.on_fail) == "function" then
-        local ok, res = pcall(def.on_fail, self.inst, reason, data, def)
+        local ok, res, new_data = pcall(def.on_fail, self.inst, reason, data, def)
         if not ok then
             log.error("[NikkiSkillCaster] Error in on_fail for skill '%s': %s", tostring(skill_id), tostring(res))
         elseif res == true then
             handled = true
+        elseif type(res) == "string" and res ~= "" then
+            reason = res
+            if new_data ~= nil then
+                data = new_data
+            end
         end
     end
 

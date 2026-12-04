@@ -106,7 +106,9 @@ end,
   - `"MISSING_TAG"`：`data = { tag = 缺失的标签名 }`
   - `"NOT_ENOUGH_RESOURCE"`：`data = { res = 资源ID, required = 需求量, current = 当前值 }`
   - 自定义拒绝：对应 `fn` 返回的第二个参数 `reject_reason` 与第三个参数 `reject_data`
-- **返回值**：返回 `true` 表示业务侧已自行处理反馈（如播放角色台词），框架将**跳过默认的头顶红色飘字**，同时在 `CASTAOE` 动作中吞掉原版 `ACTIONFAIL` 台词避免双重提示。
+- **返回值**：
+  - 返回 `true`：业务侧已自行处理反馈，跳过框架默认的头顶飘字（并在 `CASTAOE` 动作中吞掉原版台词）。
+  - 返回 `string`（及可选的第二个返回值 `new_data`）：将失败原因重映射为新的 `reason`，继续走框架默认的 `UI.FAIL[reason]` 飘字通道（支持 `{key}` 变量插值）。
 
 ```lua
 on_fail = function(inst, reason, data, def)
