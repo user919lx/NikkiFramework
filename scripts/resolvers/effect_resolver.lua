@@ -20,7 +20,7 @@ local function CompileModCurve(spec, max_layers)
 
     max_layers = math.max(1, max_layers or 1)
 
-    -- 新增：支持逐层自定义数组写法，如 { 0.5, 0.7, 0.85, 0.9 }
+    -- 支持逐层自定义数组写法，如 { 0.5, 0.7, 0.85, 0.9 }
     if spec[1] ~= nil then
         local table_by_layer = {}
         local last_val = spec[1]
@@ -66,13 +66,14 @@ end
 function EffectResolver:OnDefAdded(id, def)
     def.is_aura = def.aura ~= nil
     if def.aura then
+        -- 提前留存光环半径供 CompileWikiItem 读取（后续 def.aura 会被置空）
+        def._aura_radius = def.aura.radius
+
         local raw_effect = def.aura.effect
         local aura_effect_id = nil
         if type(raw_effect) == "string" then
-            -- 语法糖：字符串直接视为已有的 effect_id，不生成也不注册
             aura_effect_id = raw_effect
         elseif raw_effect ~= nil then
-            -- 表格或其他定义：生成新子 ID 并注册
             aura_effect_id = GenerateAuraEffectId(id)
             self:AddDefs({ [aura_effect_id] = raw_effect })
         end
@@ -107,7 +108,6 @@ function EffectResolver:OnDefAdded(id, def)
                         on_exit = aura_cfg.on_exit,
                     })
                 end
-                -- 将光环实体句柄存入外层 Effect 的生命周期上下文
                 context.aura_inst = aura_inst
             end
             if old_on_apply then
@@ -182,6 +182,22 @@ function EffectResolver:OnDefAdded(id, def)
     end
 end
 
+function EffectResolver:CompileWikiItem(id, def)
+    return {
+        id = id,
+        duration = def.duration,
+        stack = def.stack,
+        mods = def.mods,
+        tags = def.tags,
+        drain = def.drain,
+        regen = def.regen,
+        cost = def.cost,
+        params = def.params,
+        is_aura = def.is_aura or false,
+        aura_radius = def._aura_radius,
+    }
+end
+
 -- ============================================================
 -- 查询接口
 -- ============================================================
@@ -199,28 +215,6 @@ end
 function EffectResolver:HasFn(id)
     local def = self:GetDef(id)
     return def and type(def.fn) == "function"
-end
-
-function EffectResolver:BuildWikiItemsByIds(ids)
-    local items = {}
-    for _, id in ipairs(ids) do
-        local def = self:GetDef(id)
-        if def and not (type(def.wiki) == "table" and def.wiki.hidden) then
-            table.insert(items, {
-                id = id,
-                duration = def.duration,
-                stack = def.stack,
-                mods = def.mods,
-                tags = def.tags,
-                drain = def.drain,
-                regen = def.regen,
-                cost = def.cost,
-                params = def.params, -- 新增：供 {param} 与 {effect:id.xxx} 插值读取
-                is_aura = def.is_aura or false,
-            })
-        end
-    end
-    return items
 end
 
 return EffectResolver

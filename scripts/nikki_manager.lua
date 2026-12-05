@@ -227,7 +227,6 @@ function NikkiManager:_LoadStrings(config)
     self._custom_string_sources = {}
 
     if type(raw_strings) == "table" then
-        -- 判断是否为分语言映射表（如 { zh = "defs/strings/zh", en = "defs/strings/en" } 或 { zh = {...} }）
         local is_lang_map = false
         for k, _ in pairs(raw_strings) do
             if k == "zh" or k == "en" or k == "zht" or k == "ja" or k == "ko" or k == "ru" then
@@ -241,11 +240,9 @@ function NikkiManager:_LoadStrings(config)
                 self._custom_string_sources[lang_code] = ResolveStringSource(src)
             end
         else
-            -- 兼容单语言扁平表直接挂载到当前检测语言
             self._custom_string_sources[self.lang] = raw_strings
         end
     elseif type(raw_strings) == "string" then
-        -- 兼容单文件路径（如 defs.strings = "defs/nikki_strings"）
         local loaded = ResolveStringSource(raw_strings)
         if loaded.zh or loaded.en or loaded.zht then
             for lang_code, tbl in pairs(loaded) do
@@ -300,12 +297,10 @@ function NikkiManager:BuildLocaleBundle(lang)
     return merged
 end
 
---- 获取当前激活语言的完整文本表
 function NikkiManager:GetStrings()
     return self.strings
 end
 
---- 按点路径读取文本（如 "UI.WHEEL.COST" 或 "UI.FAIL.ON_COOLDOWN"）
 function NikkiManager:GetStringByPath(path, fallback)
     if type(path) ~= "string" then return fallback end
     local cur = self.strings
@@ -318,8 +313,6 @@ function NikkiManager:GetStringByPath(path, fallback)
     return cur ~= nil and cur or fallback
 end
 
---- 统一读取实体名称（兼容纯字符串 "迸火" 与 { name = "迸火", desc = "..." } 组合表）
---- category: "SKILLS" | "EFFECTS" | "STATES" | "RESOURCES"
 function NikkiManager:GetEntityName(category, id, fallback)
     if not category or not id then return fallback end
     local bucket = self.strings and self.strings[category]
@@ -332,7 +325,6 @@ function NikkiManager:GetEntityName(category, id, fallback)
     return fallback or tostring(id)
 end
 
---- 统一读取完整实体本地化对象（返回规范化后的 { name, desc, ... } 或 nil）
 function NikkiManager:GetEntityEntry(category, id)
     if not category or not id then return nil end
     local bucket = self.strings and self.strings[category]
@@ -345,7 +337,6 @@ function NikkiManager:GetEntityEntry(category, id)
     return nil
 end
 
---- 轻量模板插值（供轮盘标签、失败飘字等运行时文本格式化使用）
 function NikkiManager:FormatText(template, vars)
     if type(template) ~= "string" then return "" end
     if type(vars) ~= "table" then return template end
@@ -515,6 +506,14 @@ function NikkiManager:_LoadDefs(config)
 
             if next(trigger_data) then
                 trigger_resolver:AddDefs(trigger_data)
+            end
+
+            -- 编译期补全预编译 Wiki 技能条目的跨表触发器关联
+            for _, wiki_item in ipairs(skill_resolver:GetAllWikiItems()) do
+                local triggers = trigger_resolver:GetTriggers(wiki_item.id)
+                if type(triggers) == "table" and next(triggers) ~= nil then
+                    wiki_item.triggers = triggers
+                end
             end
 
             log.debug("[NikkiManager] Loaded and processed skills from '%s'.", defs.skill)
@@ -732,6 +731,10 @@ function NikkiManager:_ProcessDefaultTriggers(skill_id, def)
 
     if next(parent_triggers) then
         triggers_to_add[skill_id] = parent_triggers
+        -- 语法糖定性：主技能直接绑定了触发器且无独立子技能，编译期直接标记为被动
+        if #sub_skill_list == 0 and processed_def.is_passive == nil then
+            processed_def.is_passive = true
+        end
     end
 
     if #sub_skill_list > 0 then
@@ -1076,33 +1079,28 @@ function NikkiManager:ToggleSetting(key)
 end
 
 -- ============================================================
--- Wiki 数据导出 API
+-- Wiki 数据导出 API（直接消费编译期预生成的 wiki_defs）
 -- ============================================================
 function NikkiManager:GetWikiData()
     local effect_resolver = self:GetResolver("effect")
     local skill_resolver = self:GetResolver("skill")
     local state_resolver = self:GetResolver("state")
-    local trigger_resolver = self:GetResolver("trigger")
 
-    local effect_items = effect_resolver:BuildWikiItemsByIds(effect_resolver:GetAllIds())
-    local skill_items = skill_resolver:BuildWikiItemsByIds(skill_resolver:GetAllIds())
-    local state_items = state_resolver:BuildWikiItemsByIds(state_resolver:GetAllIds())
-
-    -- 额外装填和处理
-    for _, item in pairs(skill_items) do
-        local triggers = trigger_resolver:GetTriggers(item.id)
-        if type(triggers) == "table" and next(triggers) ~= nil then
-            item.triggers = triggers
-            if item.is_passive == false and item.is_sub == false and item.sub_skills == nil then
-                item.is_passive = true
-            end
-        end
+    local resource_set = { health = true, sanity = true, hunger = true }
+    for _, res_id in ipairs(self:GetResourceKeys() or {}) do
+        resource_set[res_id] = true
     end
+    local resource_ids = {}
+    for res_id in pairs(resource_set) do
+        table.insert(resource_ids, res_id)
+    end
+    table.sort(resource_ids)
 
     return {
-        effects = effect_items,
-        skills = skill_items,
-        states = state_items,
+        resources = resource_ids,
+        effects = effect_resolver:GetAllWikiItems(),
+        skills = skill_resolver:GetAllWikiItems(),
+        states = state_resolver:GetAllWikiItems(),
     }
 end
 
@@ -1121,13 +1119,13 @@ function NikkiManager:GetWikiLocales()
 end
 
 function NikkiManager:ExportWikiData()
-    local schema = self:GetWikiData()
-    local ok_schema, schema_str = pcall(json.encode, schema)
-    if ok_schema then
-        TheSim:SetPersistentString("nikki_wiki_schema.json", schema_str, false)
-        log.info("[NikkiManager] Exported wiki schema to 'nikki_wiki_schema.json'")
+    local wiki_data = self:GetWikiData()
+    local ok_data, data_str = pcall(json.encode, wiki_data)
+    if ok_data then
+        TheSim:SetPersistentString("nikki_wiki.json", data_str, false)
+        log.info("[NikkiManager] Exported wiki data to 'nikki_wiki.json'")
     else
-        log.error("[NikkiManager] Failed to encode wiki schema: %s", tostring(schema_str))
+        log.error("[NikkiManager] Failed to encode wiki data: %s", tostring(data_str))
     end
 
     local locales = self:GetWikiLocales()

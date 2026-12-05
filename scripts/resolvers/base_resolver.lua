@@ -1,8 +1,29 @@
 -- scripts/resolvers/base_resolver.lua
 local log = require("utils/log")
 
+--- 递归剥离 function / userdata / thread，确保编译出的 Wiki 数据 100% 可序列化
+local function SanitizeWikiValue(val)
+    local t = type(val)
+    if t == "function" or t == "userdata" or t == "thread" then
+        return nil
+    elseif t == "table" then
+        local out = {}
+        for k, v in pairs(val) do
+            if type(k) == "string" or type(k) == "number" then
+                local clean_v = SanitizeWikiValue(v)
+                if clean_v ~= nil then
+                    out[k] = clean_v
+                end
+            end
+        end
+        return out
+    end
+    return val
+end
+
 local BaseResolver = Class(function(self, defs)
     self.defs = {}
+    self.wiki_defs = {} -- 编译期预生成的纯数据百科字典
     self:AddDefs(defs)
 end)
 
@@ -15,13 +36,28 @@ function BaseResolver:AddDefs(new_defs)
             log.warn("[NikkiFramework] Conflict: ID '%s' already registered! Skipping later definition.", tostring(id))
         else
             self.defs[id] = def
-            self:OnDefAdded(id, def) -- 触发子类的钩子进行局部预编译
+            self:OnDefAdded(id, def)
+            -- 编译期同步生成纯数据 Wiki 条目
+            if not (type(def.wiki) == "table" and def.wiki.hidden) then
+                local compiled = self:CompileWikiItem(id, def)
+                if compiled ~= nil then
+                    if type(def.wiki) == "table" then
+                        compiled.wiki = def.wiki
+                    end
+                    self.wiki_defs[id] = SanitizeWikiValue(compiled)
+                end
+            end
         end
     end
 end
 
 -- 子类重写此钩子，在局部挂载时执行各自的解析逻辑
 function BaseResolver:OnDefAdded(id, def)
+end
+
+-- 子类重写此钩子，在编译期生成该实体的纯数据百科条目
+function BaseResolver:CompileWikiItem(id, def)
+    return { id = id }
 end
 
 -- 基础查表接口 O(1)
@@ -50,6 +86,37 @@ function BaseResolver:GetAllIds()
         table.insert(ids, id)
     end
     return ids
+end
+
+-- ============================================================
+-- 预编译 Wiki 数据查询接口（供游戏内 UI 与 JSON 导出共用）
+-- ============================================================
+
+--- 获取单个预编译 Wiki 条目（O(1)）
+function BaseResolver:GetWikiItem(id)
+    return self.wiki_defs[id]
+end
+
+--- 获取所有预编译 Wiki 条目列表
+function BaseResolver:GetAllWikiItems()
+    local items = {}
+    for _, item in pairs(self.wiki_defs) do
+        table.insert(items, item)
+    end
+    return items
+end
+
+--- 按指定 ID 列表提取预编译 Wiki 条目
+function BaseResolver:BuildWikiItemsByIds(ids)
+    local items = {}
+    if type(ids) ~= "table" then return items end
+    for _, id in ipairs(ids) do
+        local item = self.wiki_defs[id]
+        if item then
+            table.insert(items, item)
+        end
+    end
+    return items
 end
 
 -- ============================================================

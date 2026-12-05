@@ -1,3 +1,4 @@
+-- scripts/resolvers/skill_resolver.lua
 local BaseResolver = require("resolvers/base_resolver")
 local log = require("utils/log")
 
@@ -6,7 +7,6 @@ local SkillResolver = Class(BaseResolver, function(self, defs)
     self.compiled_wheels = {}
     BaseResolver._ctor(self, defs)
 end)
-
 
 local function FilterTargets(ents, filter_fn, inst, origin)
     if not filter_fn or #ents == 0 then
@@ -20,22 +20,16 @@ local function FilterTargets(ents, filter_fn, inst, origin)
     end
     return filtered
 end
+
 --- AOE 搜索函数工厂
---- @param anchor string "point" | "self" | "dir"
---- @param radius number 圆形搜索半径（已由外部完成缺省回退处理）
---- @param selector table|nil 标签筛选器表 { must_have, must_have_one_of, cant_have, filter_fn }
---- @return function|nil search_fn (inst, pos) -> targets
 local function CreateAOESearchFn(anchor, radius, selector)
-    -- 1. 无 selector 或为 dir 模式时，不生成搜索函数
     if selector == nil or anchor == "dir" then
         return nil
     end
-    -- 2. 闭包外预解析好 Tag 数组与二次过滤回调
     local must_have        = selector.must_have
     local must_have_one_of = selector.must_have_one_of
     local cant_have        = selector.cant_have
     local filter_fn        = selector.filter_fn
-    -- 3. 根据 anchor 生成对应的搜索闭包
     if anchor == "point" then
         local search_radius = radius or 1
         return function(inst, pos)
@@ -61,10 +55,10 @@ local function CreateAOESearchFn(anchor, radius, selector)
     end
     return nil
 end
+
 -- ==========================================================================
 -- 占位回调函数（遵循 reticule.lua 的回调签名）
 -- ==========================================================================
--- preset == "self"
 local function SelfMouseTargetFn(inst, mousepos)
     if mousepos == nil then
         return nil
@@ -75,6 +69,7 @@ local function SelfMouseTargetFn(inst, mousepos)
         return pos
     end
 end
+
 local function SelfUpdatePositionFn(inst, pos, reticule, ease, smoothing, dt)
     local owner = ThePlayer
     if owner then
@@ -83,7 +78,6 @@ local function SelfUpdatePositionFn(inst, pos, reticule, ease, smoothing, dt)
     end
 end
 
--- 3. 朝向锁定 (dir) 占位
 local function LineMouseTargetFn(inst, mousepos)
     if mousepos ~= nil then
         local x, y, z = inst.Transform:GetWorldPosition()
@@ -112,8 +106,6 @@ end
 -- ==========================================================================
 -- 预编译
 -- ==========================================================================
--- 预编译添加信息
--- reticule 的全局基础默认值（参考 aoetargeting 与 reticule 源码）
 local DEFAULT_RETICULE = {
     reticuleprefab = "reticule",
     validcolour = { 1, .75, 0, 1 },
@@ -122,11 +114,11 @@ local DEFAULT_RETICULE = {
     smoothing = 6.66,
     mouseenabled = true,
 }
--- 编译生命周期钩子
+
 function SkillResolver:OnDefAdded(id, def)
     def.is_sub = def.is_sub or false
     def.targeting = def.targeting or {}
-    def.excutor = {} -- 执行时的相关函数
+    def.excutor = {}
     def.priority = def.priority or 0
     def.range = def.range or 0
     local aoe_def = def.aoe
@@ -146,7 +138,6 @@ function SkillResolver:OnDefAdded(id, def)
             def.excutor.search_fn = search_fn
             reticule.search_fn = search_fn
         end
-        -- 补全瞄准器配置
         reticule.radius = radius
         reticule.reticuleprefab = "nikki_reticule"
         reticule.pingprefab = "nikki_reticule_ping"
@@ -158,7 +149,6 @@ function SkillResolver:OnDefAdded(id, def)
             reticule.updatepositionfn = SelfUpdatePositionFn
         elseif anchor == "dir" then
             reticule.shape = "LINE"
-            -- reticule.shape_param = 2
             reticule.mousetargetfn = LineMouseTargetFn
             reticule.updatepositionfn = LineUpdatePositionFn
         end
@@ -170,6 +160,7 @@ function SkillResolver:OnDefAdded(id, def)
         end
     end
     def.targeting.reticule = reticule
+
     -- 轮盘相关配置
     def.is_wheel = false
     if def.wheel then
@@ -207,9 +198,7 @@ function SkillResolver:OnDefAdded(id, def)
                 end
                 return true
             end
-            -- 动画图标对齐图片图标的表现
             def.wheel.postinit = function(w)
-                -- 常态压暗，对齐 ImageButton 的 (0.8, 0.8, 0.8, 1)
                 w.animstate:SetMultColour(0.8, 0.8, 0.8, 1)
                 local old_ongainfocus = w.ongainfocus
                 w.ongainfocus = function(...)
@@ -232,6 +221,90 @@ function SkillResolver:OnDefAdded(id, def)
     end
 end
 
+--- 根据技能正交属性推导展示徽章（供游戏内内置百科与 Vue 前端共用，支持 def.wiki.badges 覆盖）
+local function ResolveSkillBadges(def, is_passive)
+    if type(def.wiki) == "table" and type(def.wiki.badges) == "table" then
+        return def.wiki.badges
+    end
+
+    local badges = {}
+    -- 1. 核心机制类型（互斥优先级：切换 > 被动 > 主动）
+    if def.is_toggle then
+        table.insert(badges, "toggle")
+    elseif is_passive and not def.is_sub then
+        table.insert(badges, "passive")
+    elseif not def.is_sub then
+        table.insert(badges, "active")
+    end
+
+    -- 2. 附加形态标签（严格依据框架声明字段）
+    if def.is_sub then
+        table.insert(badges, "sub")
+    end
+    if def.is_aoe then
+        table.insert(badges, "aoe")
+    end
+
+    return badges
+end
+
+function SkillResolver:CompileWikiItem(id, def)
+    local is_passive = def.is_passive ~= nil and def.is_passive or (def.fn == nil)
+    local item = {
+        id = id,
+        -- 正交原子属性（供逻辑判断与高阶筛选）
+        is_passive = is_passive,
+        is_toggle = def.is_toggle or false,
+        toggle_effect_id = def.toggle_effect_id,
+        is_aoe = def.is_aoe or false,
+        is_wheel = def.is_wheel or false,
+        is_sub = def.is_sub or false,
+        parent_skill = def.parent_skill,
+        client_only = def.client_only or false,
+        -- 派生展示编排（供游戏内百科与 Vue 卡片直接渲染）
+        badges = ResolveSkillBadges(def, is_passive),
+        -- 挂载与数值
+        sub_skills = def._sub_skills,
+        effects = def.effects,
+        params = def.params,
+        tags = def.tags,
+        -- 执行
+        range = def.range,
+        cost = def.cost,
+        cd = def.cd,
+        required_tags = def.required_tags,
+    }
+    if def.aoe then
+        item.aoe = {
+            anchor = def.aoe.anchor,
+            radius = def.aoe.radius,
+        }
+    end
+    return item
+end
+
+function SkillResolver:_SortWikiItems(items)
+    table.sort(items, function(a, b)
+        local pa = self:GetPriority(a.id)
+        local pb = self:GetPriority(b.id)
+        if pa == pb then
+            return a.id < b.id
+        end
+        return pa > pb
+    end)
+    return items
+end
+
+function SkillResolver:GetAllWikiItems()
+    local items = BaseResolver.GetAllWikiItems(self)
+    return self:_SortWikiItems(items)
+end
+
+function SkillResolver:BuildWikiItemsByIds(ids)
+    local items = BaseResolver.BuildWikiItemsByIds(self, ids)
+    return self:_SortWikiItems(items)
+end
+
 -- ============================================================
 -- 属性查询
 -- ============================================================
@@ -240,42 +313,34 @@ function SkillResolver:GetPriority(skill_id)
     return def and def.priority or 0
 end
 
---- 获取射程范围
 function SkillResolver:GetRange(skill_id)
     local def = self:GetDef(skill_id)
     return def and def.range or nil
 end
 
---- 获取基础冷却时间
 function SkillResolver:GetCooldown(skill_id)
     local def = self:GetDef(skill_id)
     return def and def.cd or 0
 end
 
---- 获取动作定义
 function SkillResolver:GetActionDef(skill_id)
     local def = self:GetDef(skill_id)
     return def and def.action or nil
 end
 
---- 获取瞄准配置定义
 function SkillResolver:GetTargetingDef(skill_id)
     local def = self:GetDef(skill_id)
     return def and def.targeting or nil
 end
 
---- 查询指定技能是否已编译轮盘配置
 function SkillResolver:IsSpellItem(skill_id)
     local def = self:GetDef(skill_id)
     return def and def.is_aoe == true or false
 end
 
 -- ============================================================
--- 3. 施法装配
+-- 施法装配
 -- ============================================================
---- 构建供 Spell 使用的数据条目
---- @param skill_id string 技能 ID
---- @return table item 供 spellbook组件 使用的条目
 function SkillResolver:_BuildSpellItem(skill_id)
     local def = self:GetDef(skill_id)
     local item = {
@@ -332,22 +397,16 @@ function SkillResolver:_BuildSpellItem(skill_id)
     return item
 end
 
---- 批量过滤、排序并构建供 spellbook 组件使用的 Items 数组及对应 Index Map
----@param skill_ids string[] 当前所有活跃技能 ID 列表
----@return table[] items 用于 spellbook 组件 SetItems 的数组
----@return table<string, number> index_map 技能 ID 映射到 Spellbook 序号的字典
 function SkillResolver:BuildSpellItemsByIds(skill_ids)
     if not skill_ids or #skill_ids == 0 then
         return {}, {}
     end
-    -- 1. 过滤出合法 Spell 技能
     local valid_ids = {}
     for _, skill_id in ipairs(skill_ids) do
         if self:IsSpellItem(skill_id) then
             table.insert(valid_ids, skill_id)
         end
     end
-    -- 2. 排序
     table.sort(valid_ids, function(a, b)
         local pa = self:GetPriority(a)
         local pb = self:GetPriority(b)
@@ -356,20 +415,18 @@ function SkillResolver:BuildSpellItemsByIds(skill_ids)
         end
         return pa > pb
     end)
-    -- 3. 构建 Items 与 Index 映射表
     local items = {}
     local index_map = {}
-    for order, skill_id in ipairs(valid_ids) do
+    for _, skill_id in ipairs(valid_ids) do
         local item = self:_BuildSpellItem(skill_id)
         if item then
             table.insert(items, item)
-            index_map[skill_id] = #items -- 以实际插入的有效 item 下标为准
+            index_map[skill_id] = #items
         end
     end
     return items, index_map
 end
 
--- 构建轮盘Item
 function SkillResolver:BuildWheelItemsByIds(skill_ids)
     local NikkiManager = require("nikki_manager")
     local mgr = NikkiManager.GetInstance()
@@ -431,79 +488,6 @@ function SkillResolver:BuildWheelItemsByIds(skill_ids)
         local pb = b.priority or 0
         if pa == pb then
             return a.skill_id < b.skill_id
-        end
-        return pa > pb
-    end)
-    return items
-end
-
---- 自动推断技能类型徽章（支持 def.wiki.badges 手动覆盖）
-local function InferSkillBadges(def)
-    if type(def.wiki) == "table" and type(def.wiki.badges) == "table" then
-        return def.wiki.badges
-    end
-
-    local badges = {}
-    -- 1. 交互模式主标签
-    if def.is_toggle then
-        table.insert(badges, "toggle")
-    elseif def.fn ~= nil and not def.is_sub then
-        table.insert(badges, "active")
-    elseif not def.is_sub then
-        table.insert(badges, "passive")
-    end
-
-    -- 2. 形态补充标签
-    if def.is_sub then
-        table.insert(badges, "sub")
-    end
-    if def.is_aoe or (def.params and def.params.aoe_range) then
-        table.insert(badges, "aoe")
-    end
-
-    return badges
-end
-
-function SkillResolver:BuildWikiItemsByIds(ids)
-    local items = {}
-    for _, id in ipairs(ids) do
-        local def = self:GetDefCopy(id)
-        if def and not (type(def.wiki) == "table" and def.wiki.hidden) then
-            local item = {
-                id = id,
-                badges = InferSkillBadges(def),
-                is_passive = def.fn == nil and true or false,
-                is_toggle = def.is_toggle or false,
-                toggle_effect_id = def.toggle_effect_id,
-                is_wheel = def.is_wheel or false,
-                is_sub = def.is_sub or false,
-                parent_skill = def.parent_skill,
-                client_only = def.client_only or false,
-                -- 挂载与数值
-                sub_skills = def._sub_skills,
-                effects = def.effects,
-                params = def.params,
-                tags = def.tags,
-                -- 执行
-                range = def.range,
-                cost = def.cost,
-                cd = def.cd,
-                required_tags = def.required_tags,
-            }
-            if def.aoe then
-                item.aoe = {
-                    anchor = def.aoe.anchor,
-                    radius = def.aoe.radius,
-                }
-            end
-            table.insert(items, item)
-        end
-    end
-    table.sort(items, function(a, b)
-        local pa = a.priority or 0
-        local pb = b.priority or 0
-        if pa == pb then
-            return a.id < b.id
         end
         return pa > pb
     end)
