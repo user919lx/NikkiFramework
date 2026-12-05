@@ -97,6 +97,9 @@ return {
                 res_drain      = "{res} Drain",
                 per_sec        = "{val}/s",
             },
+            formats = {
+                require_tag = "Requires {tag}",
+            },
         },
     },
 
@@ -106,4 +109,5 @@ return {
     STATES  = {},
     SKILLS  = {},
     EFFECTS = {},
+    TAGS = {},
 }

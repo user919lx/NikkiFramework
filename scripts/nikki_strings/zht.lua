@@ -52,7 +52,6 @@ return {
                 line   = "直線",
                 self   = "自身",
             },
-
             triggers = {
                 events = {
                     onhitother    = "攻擊命中時",
@@ -75,7 +74,6 @@ return {
                     BUILD   = "建造時",
                 },
             },
-
             mods = {
                 speed_mult     = "移動速度",
                 damage_mult    = "攻擊傷害",
@@ -86,6 +84,9 @@ return {
                 res_drain      = "{res}消耗",
                 per_sec        = "{val}/秒",
             },
+            formats = {
+                require_tag = "需{tag}",
+            },
         },
     },
 
@@ -95,4 +96,5 @@ return {
     STATES  = {},
     SKILLS  = {},
     EFFECTS = {},
+    TAGS = {},
 }
