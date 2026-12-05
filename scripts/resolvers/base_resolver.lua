@@ -24,8 +24,35 @@ end
 local BaseResolver = Class(function(self, defs)
     self.defs = {}
     self.wiki_defs = {} -- 编译期预生成的纯数据百科字典
+    self.wiki_skip = {} -- 编译期跳过名单 { [id] = true }
     self:AddDefs(defs)
 end)
+
+--- 注册需要从百科体系中完全隐藏的 ID（支持单个字符串、数组或集合表）
+function BaseResolver:AddWikiSkip(ids)
+    if type(ids) == "string" then
+        self.wiki_skip[ids] = true
+    elseif type(ids) == "table" then
+        for k, v in pairs(ids) do
+            if type(k) == "number" and type(v) == "string" then
+                self.wiki_skip[v] = true
+            elseif type(k) == "string" and v == true then
+                self.wiki_skip[k] = true
+            end
+        end
+    end
+end
+
+--- 判断某实体是否应跳过百科编译（子类可重写以支持级联跳过）
+function BaseResolver:ShouldSkipWiki(id, def)
+    if self.wiki_skip[id] then
+        return true
+    end
+    if type(def) == "table" and type(def.wiki) == "table" and def.wiki.hidden then
+        return true
+    end
+    return false
+end
 
 -- 增量合并接口：多 Mod 调用此接口将自己的定义汇入全局池
 function BaseResolver:AddDefs(new_defs)
@@ -37,8 +64,8 @@ function BaseResolver:AddDefs(new_defs)
         else
             self.defs[id] = def
             self:OnDefAdded(id, def)
-            -- 编译期同步生成纯数据 Wiki 条目
-            if not (type(def.wiki) == "table" and def.wiki.hidden) then
+            -- 编译期统一过滤 hidden 与 config.wiki.skip
+            if not self:ShouldSkipWiki(id, def) then
                 local compiled = self:CompileWikiItem(id, def)
                 if compiled ~= nil then
                     if type(def.wiki) == "table" then

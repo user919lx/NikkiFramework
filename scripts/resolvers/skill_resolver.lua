@@ -305,6 +305,15 @@ function SkillResolver:BuildWikiItemsByIds(ids)
     return self:_SortWikiItems(items)
 end
 
+function SkillResolver:ShouldSkipWiki(id, def)
+    if BaseResolver.ShouldSkipWiki(self, id, def) then
+        return true
+    end
+    if type(def) == "table" and def.parent_skill and self.wiki_skip[def.parent_skill] then
+        return true
+    end
+    return false
+end
 -- ============================================================
 -- 属性查询
 -- ============================================================

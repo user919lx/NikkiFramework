@@ -157,6 +157,11 @@ local NikkiManager = Class(function(self)
     self.strings = {}
     self._custom_string_sources = {} -- 保留各语言配置源，供多语言 Wiki 导出复用
 
+    -- Wiki 跳过名单（资源层）
+    self._wiki_skip = {
+        resources = {},
+    }
+
     self._settings_file = "nikki_framework_settings"
     self._settings = {
         show_range = true,
@@ -199,12 +204,48 @@ function NikkiManager:RegisterMod(config, mod_env)
         return
     end
 
+    self:_LoadWikiConfig(config) -- 必须在 _LoadDefs 之前执行
     self:_LoadStrings(config)
     self:_RegisterExtensions(config, mod_env)
     self:_LoadDefs(config)
     self:_LoadFrameworkResources(config, mod_env)
     self:_ApplyTo(config, mod_env)
     log.info("[NikkiManager] Mod %s registered.", tostring(mod_env.modname))
+end
+
+function NikkiManager:_LoadWikiConfig(config)
+    local wiki_cfg = config and config.wiki
+    if type(wiki_cfg) ~= "table" or type(wiki_cfg.skip) ~= "table" then
+        return
+    end
+
+    local resolver_map = {
+        skill = "skill",
+        skills = "skill",
+        effect = "effect",
+        effects = "effect",
+        state = "state",
+        states = "state",
+    }
+
+    for raw_cat, list in pairs(wiki_cfg.skip) do
+        if raw_cat == "resource" or raw_cat == "resources" then
+            if type(list) == "table" then
+                for k, v in pairs(list) do
+                    if type(k) == "number" and type(v) == "string" then
+                        self._wiki_skip.resources[v] = true
+                    elseif type(k) == "string" and v == true then
+                        self._wiki_skip.resources[k] = true
+                    end
+                end
+            end
+        elseif resolver_map[raw_cat] then
+            local resolver = self:GetResolver(resolver_map[raw_cat])
+            if resolver then
+                resolver:AddWikiSkip(list)
+            end
+        end
+    end
 end
 
 function NikkiManager:_CreateResolvers()
@@ -474,6 +515,10 @@ function NikkiManager:_LoadDefs(config)
                     if toggle_result then
                         if toggle_result.effect_def then
                             effect_defs[toggle_result.effect_id] = toggle_result.effect_def
+                            -- 若所属技能在 wiki 跳过名单中，级联跳过其自动生成的 toggle effect
+                            if skill_resolver.wiki_skip[skill_id] and effect_resolver then
+                                effect_resolver:AddWikiSkip(toggle_result.effect_id)
+                            end
                         end
                         def.fn = function(inst, params, def)
                             inst.components.nikki_effect:Toggle(toggle_result.effect_id)
@@ -1081,26 +1126,28 @@ end
 -- ============================================================
 -- Wiki 数据导出 API（直接消费编译期预生成的 wiki_defs）
 -- ============================================================
-function NikkiManager:GetWikiData()
-    local effect_resolver = self:GetResolver("effect")
-    local skill_resolver = self:GetResolver("skill")
-    local state_resolver = self:GetResolver("state")
-
+function NikkiManager:GetWikiResources()
+    local skip_res = self._wiki_skip.resources
     local resource_set = { health = true, sanity = true, hunger = true }
     for _, res_id in ipairs(self:GetResourceKeys() or {}) do
         resource_set[res_id] = true
     end
     local resource_ids = {}
     for res_id in pairs(resource_set) do
-        table.insert(resource_ids, res_id)
+        if not skip_res[res_id] then
+            table.insert(resource_ids, res_id)
+        end
     end
     table.sort(resource_ids)
+    return resource_ids
+end
 
+function NikkiManager:GetWikiData()
     return {
-        resources = resource_ids,
-        effects = effect_resolver:GetAllWikiItems(),
-        skills = skill_resolver:GetAllWikiItems(),
-        states = state_resolver:GetAllWikiItems(),
+        resources = self:GetWikiResources(),
+        effects = self:GetResolver("effect"):GetAllWikiItems(),
+        skills = self:GetResolver("skill"):GetAllWikiItems(),
+        states = self:GetResolver("state"):GetAllWikiItems(),
     }
 end
 
