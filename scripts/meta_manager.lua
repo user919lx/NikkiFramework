@@ -5,7 +5,7 @@ local NikkiUtil = require("utils/nikki_util")
 local GenerateToggleEffectId = NikkiUtil.GenerateToggleEffectId
 
 -- ============================================================
--- 本地化与通用辅助函数（从 nikki_manager 迁出）
+-- 本地化与通用辅助函数
 -- ============================================================
 
 local function DeepCloneMerge(base, override)
@@ -72,7 +72,6 @@ local function ResolveStringSource(source)
     return {}
 end
 
---- 将列表（[{id=...}, ...]）构建为 id -> item 字典，供游戏内 O(1) 查询
 local function BuildIdIndex(list)
     local index = {}
     if type(list) ~= "table" then return index end
@@ -84,13 +83,69 @@ local function BuildIdIndex(list)
     return index
 end
 
+--- 将 strings.ITEMS 全量同步至饥荒原版全局 STRINGS（服务于游戏内显示）
+local function InjectItemsToGlobalStrings(items_tbl)
+    if type(items_tbl) ~= "table" or not _G.STRINGS then return end
+
+    _G.STRINGS.NAMES = _G.STRINGS.NAMES or {}
+    _G.STRINGS.RECIPE_DESC = _G.STRINGS.RECIPE_DESC or {}
+    _G.STRINGS.CHARACTERS = _G.STRINGS.CHARACTERS or {}
+
+    for prefab_key, entry in pairs(items_tbl) do
+        local upper_key = string.upper(prefab_key)
+        if type(entry) == "string" then
+            _G.STRINGS.NAMES[upper_key] = entry
+        elseif type(entry) == "table" then
+            if entry.name then
+                _G.STRINGS.NAMES[upper_key] = entry.name
+            end
+            if entry.recipe_desc then
+                _G.STRINGS.RECIPE_DESC[upper_key] = entry.recipe_desc
+            end
+            local quotes = entry.quotes or entry.descriptions
+            if type(quotes) == "table" then
+                for char_key, line in pairs(quotes) do
+                    if type(line) == "string" and line ~= "" then
+                        local upper_char = string.upper(char_key)
+                        _G.STRINGS.CHARACTERS[upper_char] = _G.STRINGS.CHARACTERS[upper_char] or {}
+                        _G.STRINGS.CHARACTERS[upper_char].DESCRIBE = _G.STRINGS.CHARACTERS[upper_char].DESCRIBE or {}
+                        _G.STRINGS.CHARACTERS[upper_char].DESCRIBE[upper_key] = line
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- ============================================================
--- 物品与配方提取辅助函数（局内服务端瞬时生成提取）
+-- 物品、组件与获取途径提取（内置原版规则 + 业务 rules 扩展）
 -- ============================================================
 
 local DEFAULT_ITEM_TAGS = {
-    "structure", "preparedfood", "meat", "gem", "nikki_gem",
-    "rangedweapon", "nikki_gun", "nikki_suit", "nikki_suit_can_charge", "nikki_suit_miracle",
+    "structure", "preparedfood", "meat", "gem", "rangedweapon",
+}
+
+local DEFAULT_CATEGORY_RULES = {
+    { tag = "structure",    category = "structure" },
+    { component = "weapon", category = "weapon" },
+    { component = "edible", category = "food" },
+}
+
+local DEFAULT_COMPONENT_EXTRACTORS = {
+    edible        = { "healthvalue", "hungervalue", "sanityvalue", "ismeat", "foodtype" },
+    stackable     = { "maxsize" },
+    perishable    = { "perishtime" },
+    tradable      = { "goldvalue" },
+    fueled        = { "accepting", "maxfuel" },
+    armor         = { "maxcondition", "absorb_percent" },
+    planardefense = { "basedefense" },
+    weapon        = function(cmp)
+        return {
+            damage = cmp.damage,
+            attackrange = cmp.attackrange,
+            stimuli = cmp.stimuli or false,
+        }
+    end,
 }
 
 local function ResolveTechLevelName(recipe_level)
@@ -109,14 +164,12 @@ local function ResolveTechLevelName(recipe_level)
         return "NONE"
     end
 
-    -- 1. 内存引用直接匹配
     for tech_key, tech_table in pairs(TECH) do
         if recipe_level == tech_table then
             return tech_key
         end
     end
 
-    -- 2. 数值深度双向比对
     for tech_key, tech_table in pairs(TECH) do
         if type(tech_table) == "table" and tech_key ~= "NONE" then
             local is_match = true
@@ -140,7 +193,6 @@ local function ResolveTechLevelName(recipe_level)
         end
     end
 
-    -- 3. 自定义科技组合兜底
     local custom_parts = {}
     for k, v in pairs(recipe_level) do
         if type(v) == "number" and v > 0 then
@@ -151,146 +203,146 @@ local function ResolveTechLevelName(recipe_level)
     return "CUSTOM(" .. table.concat(custom_parts, ",") .. ")"
 end
 
-local function ExtractRecipesForPrefab(prefab)
-    if not AllRecipes then return nil end
+local function AppendAutoSourcesForPrefab(prefab, sources)
+    -- 1. 提取制作栏配方 (type = "recipe")
+    if AllRecipes then
+        local seen = {}
+        local function append_recipe(recipe)
+            if not recipe or seen[recipe] then return end
+            seen[recipe] = true
 
-    local recipes = {}
-    local seen = {}
+            local ingredients = {}
+            for _, ing in ipairs(recipe.ingredients or {}) do
+                ingredients[ing.type] = ing.amount
+            end
 
-    local function append_recipe(recipe)
-        if not recipe or seen[recipe] then return end
-        seen[recipe] = true
+            local filters_data = {}
+            if recipe.filters then
+                for filter_name, is_active in pairs(recipe.filters) do
+                    if is_active then
+                        table.insert(filters_data, filter_name)
+                    end
+                end
+                table.sort(filters_data)
+            end
 
-        local ingredients = {}
-        for _, ing in ipairs(recipe.ingredients or {}) do
-            ingredients[ing.type] = ing.amount
+            table.insert(sources, {
+                type = "recipe",
+                level = ResolveTechLevelName(recipe.level),
+                numtogive = recipe.numtogive,
+                ingredients = ingredients,
+                filters = filters_data,
+            })
         end
 
-        local filters_data = {}
-        if recipe.filters then
-            for filter_name, is_active in pairs(recipe.filters) do
-                if is_active then
-                    table.insert(filters_data, filter_name)
+        if AllRecipes[prefab] then
+            append_recipe(AllRecipes[prefab])
+        end
+        for _, recipe in pairs(AllRecipes) do
+            if recipe.product == prefab then
+                append_recipe(recipe)
+            end
+        end
+    end
+
+    -- 2. 提取烹饪锅食谱 (type = "cook")
+    local ok_cook, cooking = pcall(require, "cooking")
+    if ok_cook and type(cooking) == "table" and type(cooking.recipes) == "table" then
+        local cookers = {}
+        for cooker, _ in pairs(cooking.recipes) do
+            table.insert(cookers, cooker)
+        end
+        table.sort(cookers)
+
+        for _, cooker in ipairs(cookers) do
+            local cooker_recipes = cooking.recipes[cooker]
+            if type(cooker_recipes) == "table" then
+                for _, rec in pairs(cooker_recipes) do
+                    if type(rec) == "table" and (rec.name == prefab or rec.product == prefab) then
+                        table.insert(sources, {
+                            type = "cook",
+                            cooker = cooker,
+                            cooktime = rec.cooktime,
+                            priority = rec.priority,
+                        })
+                    end
                 end
             end
         end
-
-        table.insert(recipes, {
-            level = ResolveTechLevelName(recipe.level),
-            numtogive = recipe.numtogive,
-            ingredients = ingredients,
-            filters = filters_data,
-        })
     end
-
-    if AllRecipes[prefab] then
-        append_recipe(AllRecipes[prefab])
-    end
-    for _, recipe in pairs(AllRecipes) do
-        if recipe.product == prefab then
-            append_recipe(recipe)
-        end
-    end
-
-    return #recipes > 0 and recipes or nil
 end
 
-local function ExtractSingleItemMeta(prefab, order, target_tags)
+local function InferItemCategory(inst, category_rules)
+    for _, rule in ipairs(category_rules) do
+        if rule.tag and inst:HasTag(rule.tag) then
+            return rule.category
+        end
+        if rule.component and inst.components[rule.component] then
+            return rule.category
+        end
+    end
+    return "basic"
+end
+
+local function ExtractSingleItemMeta(entry, default_order, merged_rules)
+    local is_table = type(entry) == "table"
+    local prefab = is_table and entry.id or entry
+    local order = (is_table and entry.order) or default_order
+
     local item_data = {
         id = prefab,
         order = order,
-        tags = {},
-        stats = {},
-        category = "basic",
+        category = (is_table and entry.category) or "basic",
     }
 
     local ok, inst = pcall(SpawnPrefab, prefab)
     if ok and inst then
-        for _, tag in ipairs(target_tags) do
+        -- 1. 提取匹配白名单的 tags
+        local tags = {}
+        for _, tag in ipairs(merged_rules.tags) do
             if inst:HasTag(tag) then
-                table.insert(item_data.tags, tag)
+                table.insert(tags, tag)
+            end
+        end
+        if #tags > 0 then
+            item_data.tags = tags
+        end
+
+        -- 2. 推断 category（若单条配置未强制指定）
+        if not (is_table and entry.category) then
+            item_data.category = InferItemCategory(inst, merged_rules.category_rules)
+        end
+
+        -- 3. 提取组件 stats
+        local stats = {}
+        for comp_name, extractors in pairs(merged_rules.components) do
+            local cmp = inst.components[comp_name]
+            if cmp then
+                local data = {}
+                for _, extractor in ipairs(extractors) do
+                    if type(extractor) == "function" then
+                        local extracted = extractor(cmp, inst, prefab, data)
+                        if type(extracted) == "table" then
+                            for k, v in pairs(extracted) do
+                                data[k] = v
+                            end
+                        end
+                    elseif type(extractor) == "table" then
+                        for _, field in ipairs(extractor) do
+                            if cmp[field] ~= nil then
+                                data[field] = cmp[field]
+                            end
+                        end
+                    end
+                end
+                if next(data) ~= nil then
+                    stats[comp_name] = data
+                end
             end
         end
 
-        if inst:HasTag("structure") then
-            item_data.category = "structure"
-        elseif inst:HasTag("nikki_suit") then
-            item_data.category = "nikki_suit"
-        elseif inst.components.weapon then
-            item_data.category = "weapon"
-        end
-
-        if inst.components.edible then
-            local data = {
-                healthvalue = inst.components.edible.healthvalue,
-                hungervalue = inst.components.edible.hungervalue,
-                sanityvalue = inst.components.edible.sanityvalue,
-                ismeat = inst.components.edible.ismeat,
-                foodtype = inst.components.edible.foodtype,
-            }
-            local food_values = TUNING_NIKKI and TUNING_NIKKI.FOOD_VALUES and TUNING_NIKKI.FOOD_VALUES[prefab:upper()]
-            if food_values and food_values.MANA then
-                data.manavalue = food_values.MANA
-            end
-            item_data.stats.edible = data
-        end
-
-        if inst.components.stackable then
-            item_data.stats.stackable = {
-                maxsize = inst.components.stackable.maxsize,
-            }
-        end
-
-        if inst.components.perishable then
-            item_data.stats.perishable = {
-                perishtime = inst.components.perishable.perishtime,
-            }
-        end
-
-        if inst.components.tradable then
-            item_data.stats.tradable = {
-                goldvalue = inst.components.tradable.goldvalue,
-            }
-        end
-
-        if inst.components.nikki_repairer then
-            item_data.stats.nikki_repairer = {
-                cloth_repair_percent = inst.components.nikki_repairer.cloth_repair_percent,
-            }
-        end
-
-        if inst.components.weapon then
-            item_data.stats.weapon = {
-                damage = inst.components.weapon.damage,
-                attackrange = inst.components.weapon.attackrange,
-                stimuli = inst.components.weapon.stimuli or false,
-            }
-        end
-
-        if inst.components.nikki_ammo then
-            item_data.stats.nikki_ammo = {
-                max = inst.components.nikki_ammo.max or inst.components.nikki_ammo:GetMax(),
-            }
-        end
-
-        if inst.components.fueled then
-            item_data.stats.fueled = {
-                accepting = inst.components.fueled.accepting,
-                maxfuel = inst.components.fueled.maxfuel,
-            }
-        end
-
-        if inst.components.armor then
-            item_data.stats.armor = {
-                maxcondition = inst.components.armor.maxcondition,
-                absorb_percent = inst.components.armor.absorb_percent,
-            }
-        end
-
-        if inst.components.planardefense then
-            item_data.stats.planardefense = {
-                basedefense = inst.components.planardefense.basedefense,
-            }
+        if next(stats) ~= nil then
+            item_data.stats = stats
         end
 
         -- 清理销毁回调防止副作用，随后同帧移除
@@ -303,7 +355,18 @@ local function ExtractSingleItemMeta(prefab, order, target_tags)
         log.warn("[MetaManager] Failed to spawn prefab '%s': %s", tostring(prefab), tostring(inst))
     end
 
-    item_data.recipes = ExtractRecipesForPrefab(prefab)
+    -- 4. 合并自动采集的配方/烹饪与配置补充的 sources
+    local sources = {}
+    AppendAutoSourcesForPrefab(prefab, sources)
+    if is_table and type(entry.sources) == "table" then
+        for _, src in ipairs(entry.sources) do
+            table.insert(sources, DeepCloneMerge(src, nil))
+        end
+    end
+    if #sources > 0 then
+        item_data.sources = sources
+    end
+
     return item_data
 end
 
@@ -318,20 +381,24 @@ local MetaManager = Class(function(self, manager)
     self.strings = {}
     self._custom_string_sources = {}
 
-    -- 2. 跳过配置、物品白名单 & 初始配置快照
+    -- 2. 跳过配置、物品 list + rules & 初始配置快照
     self._wiki_skip = {
         resources = {},
     }
     self._item_config = {
-        prefabs = {},
-        tags = DEFAULT_ITEM_TAGS,
+        list = {},
+        rules = {
+            tags = {},
+            category_rules = {},
+            components = {},
+        },
     }
-    self._initial_configs = {} -- 记录 apply_to 里的 initial，替代从 ThePlayer 临时读取
+    self._initial_configs = {}
 
     -- 3. 内存注册表（游戏内 UI / 悬浮窗 / 未来 DSL 解析器直接读取）
-    self._cache = {}       -- category -> array（原始有序列表）
-    self._index = {}       -- category -> { [id] = item }（O(1) 索引）
-    self._providers = {}   -- 业务侧自定义数据源：category -> { source = fn|table, master_only = bool }
+    self._cache = {}     -- category -> array（原始有序列表）
+    self._index = {}     -- category -> { [id] = item }（O(1) 索引）
+    self._providers = {} -- 业务侧自定义数据源：category -> { source = fn|table, master_only = bool }
 
     -- 4. 导出默认元信息
     self._export_meta = {
@@ -352,7 +419,6 @@ end
 function MetaManager:LoadConfig(config)
     if type(config) ~= "table" then return end
 
-    -- 1. 读取版本与导出文件名配置（可选）
     local wiki_cfg = config.wiki
     if type(wiki_cfg) == "table" then
         if wiki_cfg.version then self._export_meta.version = wiki_cfg.version end
@@ -362,9 +428,12 @@ function MetaManager:LoadConfig(config)
         -- 解析 skip 名单（必须在 _LoadDefs 之前执行）
         if type(wiki_cfg.skip) == "table" then
             local resolver_map = {
-                skill = "skill", skills = "skill",
-                effect = "effect", effects = "effect",
-                state = "state", states = "state",
+                skill = "skill",
+                skills = "skill",
+                effect = "effect",
+                effects = "effect",
+                state = "state",
+                states = "state",
             }
             for raw_cat, list in pairs(wiki_cfg.skip) do
                 if raw_cat == "resource" or raw_cat == "resources" then
@@ -386,16 +455,25 @@ function MetaManager:LoadConfig(config)
             end
         end
 
-        -- 解析 items 导出白名单（支持直接传 prefab 数组，或 { prefabs = {...}, tags = {...} }）
+        -- 解析 items 配置（list + rules 双顶层结构）
         if type(wiki_cfg.items) == "table" then
-            if #wiki_cfg.items > 0 then
-                self._item_config.prefabs = wiki_cfg.items
-            else
-                if type(wiki_cfg.items.prefabs) == "table" then
-                    self._item_config.prefabs = wiki_cfg.items.prefabs
+            if type(wiki_cfg.items.list) == "table" then
+                self._item_config.list = wiki_cfg.items.list
+            elseif #wiki_cfg.items > 0 then
+                -- 兼容直接传入数组
+                self._item_config.list = wiki_cfg.items
+            end
+
+            if type(wiki_cfg.items.rules) == "table" then
+                local r = wiki_cfg.items.rules
+                if type(r.tags) == "table" then
+                    self._item_config.rules.tags = r.tags
                 end
-                if type(wiki_cfg.items.tags) == "table" then
-                    self._item_config.tags = wiki_cfg.items.tags
+                if type(r.category_rules) == "table" then
+                    self._item_config.rules.category_rules = r.category_rules
+                end
+                if type(r.components) == "table" then
+                    self._item_config.rules.components = r.components
                 end
             end
         end
@@ -412,7 +490,6 @@ function MetaManager:LoadConfig(config)
         end
     end
 
-    -- 2. 记录玩家层级的 initial 配置（如有），免去导出时依赖 ThePlayer
     if type(config.apply_to) == "table" and type(config.apply_to.player) == "table" then
         if type(config.apply_to.player.initial) == "table" then
             self._initial_configs.player = config.apply_to.player.initial
@@ -420,10 +497,52 @@ function MetaManager:LoadConfig(config)
     end
 end
 
+function MetaManager:_BuildMergedItemRules()
+    local tag_set = {}
+    local tags = {}
+    for _, t in ipairs(DEFAULT_ITEM_TAGS) do
+        if not tag_set[t] then
+            tag_set[t] = true
+            table.insert(tags, t)
+        end
+    end
+    for _, t in ipairs(self._item_config.rules.tags or {}) do
+        if not tag_set[t] then
+            tag_set[t] = true
+            table.insert(tags, t)
+        end
+    end
+
+    -- 业务分类规则优先匹配，内置规则兜底
+    local category_rules = {}
+    for _, rule in ipairs(self._item_config.rules.category_rules or {}) do
+        table.insert(category_rules, rule)
+    end
+    for _, rule in ipairs(DEFAULT_CATEGORY_RULES) do
+        table.insert(category_rules, rule)
+    end
+
+    -- 业务组件提取器覆盖同名内置提取器
+    local components = {}
+    for comp_name, extractor in pairs(DEFAULT_COMPONENT_EXTRACTORS) do
+        components[comp_name] = { extractor }
+    end
+    for comp_name, extractor in pairs(self._item_config.rules.components or {}) do
+        components[comp_name] = components[comp_name] or {}
+        table.insert(components[comp_name], extractor)
+    end
+
+    return {
+        tags = tags,
+        category_rules = category_rules,
+        components = components,
+    }
+end
+
 --- 采集配置的物品白名单（仅在服务端执行 SpawnPrefab 提取组件）
 function MetaManager:CollectItems()
-    local prefabs = self._item_config.prefabs
-    if type(prefabs) ~= "table" or #prefabs == 0 then
+    local list = self._item_config.list
+    if type(list) ~= "table" or #list == 0 then
         self._cache.items = {}
         self._index.items = {}
         return self._cache.items
@@ -435,9 +554,9 @@ function MetaManager:CollectItems()
     end
 
     local results = {}
-    local tags = self._item_config.tags or DEFAULT_ITEM_TAGS
-    for i, prefab in ipairs(prefabs) do
-        table.insert(results, ExtractSingleItemMeta(prefab, i, tags))
+    local merged_rules = self:_BuildMergedItemRules()
+    for i, entry in ipairs(list) do
+        table.insert(results, ExtractSingleItemMeta(entry, i, merged_rules))
     end
 
     self._cache.items = results
@@ -457,12 +576,10 @@ function MetaManager:RefreshCoreCache()
     self._cache.skills = skill_resolver and skill_resolver:GetAllWikiItems() or {}
     self._cache.states = state_resolver and state_resolver:GetAllWikiItems() or {}
 
-    -- 重建 O(1) 查询索引
     self._index.effects = BuildIdIndex(self._cache.effects)
     self._index.skills = BuildIdIndex(self._cache.skills)
     self._index.states = BuildIdIndex(self._cache.states)
 
-    -- 整理过滤后的 player initial（剔除 keys 与跳过的技能）
     if self._initial_configs.player then
         local skip_skills = (skill_resolver and skill_resolver.wiki_skip) or {}
         local cleaned = {}
@@ -488,10 +605,6 @@ end
 -- ============================================================
 -- 业务自定义数据源注册（预留给 Minion 等扩展分类）
 -- ============================================================
---- 注册业务侧的 Meta 数据源
---- @param category string 分类名，如 "minions"
---- @param source function|table 静态表，或返回数据列表的采集函数
---- @param opts table|nil 可选配置 { master_only = false }
 function MetaManager:RegisterProvider(category, source, opts)
     if type(category) ~= "string" or category == "" then
         log.error("[MetaManager] RegisterProvider: invalid category.")
@@ -508,14 +621,12 @@ function MetaManager:RegisterProvider(category, source, opts)
         master_only = opts.master_only == true,
     }
 
-    -- 若传入的是纯静态表，立即可供游戏内检索
     if type(source) == "table" then
         self._cache[category] = source
         self._index[category] = BuildIdIndex(source)
     end
 end
 
---- 触发采集某个已注册的业务 Provider 并刷新缓存
 function MetaManager:CollectProvider(category)
     local entry = self._providers[category]
     if not entry then return nil end
@@ -545,7 +656,6 @@ end
 -- ============================================================
 -- 统一内存查询 API（供游戏内 Wiki / HUD 悬浮窗 / 未来 DSL 解析使用）
 -- ============================================================
---- 获取某一分类的全量列表（如 "skills", "effects", "states", "items"）
 function MetaManager:GetAll(category)
     if self._cache[category] ~= nil then
         return self._cache[category]
@@ -559,8 +669,6 @@ function MetaManager:GetAll(category)
     return {}
 end
 
---- 按类型和 ID 精确查询单个实体的纯元数据（O(1)）
---- 支持单复数别名：skill/skills, effect/effects, state/states, item/items, minion/minions
 local CATEGORY_ALIAS = {
     skill = "skills",
     effect = "effects",
@@ -599,23 +707,93 @@ function MetaManager:GetWikiResources()
     return resource_ids
 end
 
+--- 扫描已采集物品的 sources 与导出文案中的 [item:xxx]，收集外部依赖 ID
+function MetaManager:_HarvestItemDependencies(items_list)
+    local exported_set = {}
+    local dep_set = {}
+
+    local function mark_dep(id)
+        if type(id) == "string" and id ~= "" and not exported_set[id] then
+            dep_set[id] = true
+        end
+    end
+
+    for _, item in ipairs(items_list or {}) do
+        if item.id then
+            exported_set[item.id] = true
+        end
+    end
+
+    -- 1. 扫描结构化 sources 中的外部引用
+    for _, item in ipairs(items_list or {}) do
+        for _, src in ipairs(item.sources or {}) do
+            if src.type == "recipe" and type(src.ingredients) == "table" then
+                for ing_id, _ in pairs(src.ingredients) do
+                    mark_dep(ing_id)
+                end
+            elseif (src.type == "drop" or src.type == "loot") and src.target then
+                mark_dep(src.target)
+            elseif src.type == "exchange" then
+                if src.station then mark_dep(src.station) end
+                if type(src.cost) == "table" then
+                    for cost_id, _ in pairs(src.cost) do
+                        mark_dep(cost_id)
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. 扫描导出物品文案中的 [item:xxx] 引用（防止遗漏内嵌引用的盲盒/衍生品）
+    local function scan_dsl_items(text)
+        if type(text) ~= "string" then return end
+        for ref_id in text:gmatch("%[item:([%w_]+)%]") do
+            mark_dep(ref_id)
+        end
+    end
+
+    for _, lang_tbl in pairs(self._custom_string_sources) do
+        if type(lang_tbl.ITEMS) == "table" then
+            for item_id, _ in pairs(exported_set) do
+                local entry = lang_tbl.ITEMS[item_id]
+                if type(entry) == "table" then
+                    scan_dsl_items(entry.desc)
+                    if type(entry.sources) == "table" then
+                        for _, src_text in pairs(entry.sources) do
+                            scan_dsl_items(src_text)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local external_assets = {}
+    for dep_id, _ in pairs(dep_set) do
+        table.insert(external_assets, dep_id)
+    end
+    table.sort(external_assets)
+    return exported_set, dep_set, external_assets
+end
+
 --- 组装完整的纯 Meta 快照（核心实体 + 物品 + 可选业务 Provider）
---- @param refresh_providers boolean|nil 是否在打包前强制重新执行动态采集（导出时传 true）
 function MetaManager:BuildMetaSnapshot(refresh_providers)
     self:RefreshCoreCache()
 
-    -- local items = refresh_providers and self:CollectItems() or self:GetAll("items")
+    local items = refresh_providers and self:CollectItems() or self:GetAll("items")
+    local _, _, external_assets = self:_HarvestItemDependencies(items)
 
     local snapshot = {
         metadata = {
             version = self._export_meta.version,
             export_time = os.date("%Y-%m-%d %H:%M:%S"),
+            external_assets = external_assets,
         },
         resources = self._cache.resources,
         effects = self._cache.effects,
         skills = self._cache.skills,
         states = self._cache.states,
-        -- items = items,
+        items = items,
     }
 
     if self._cache.initial then
@@ -671,6 +849,8 @@ function MetaManager:LoadStrings(config)
     end
 
     self.strings = self:BuildLocaleBundle(self.lang)
+    -- 将当前语言的全部 ITEMS（含未导出生物/道具）自动同步到原版全局 STRINGS
+    InjectItemsToGlobalStrings(self.strings.ITEMS)
     log.debug("[MetaManager] Loaded strings for language '%s'.", tostring(self.lang))
 end
 
@@ -758,15 +938,64 @@ function MetaManager:FormatText(template, vars)
     end))
 end
 
+local function NormalizeLocaleItemEntry(raw_entry)
+    if type(raw_entry) == "string" then
+        return raw_entry
+    elseif type(raw_entry) == "table" then
+        local out = {}
+        if raw_entry.name then out.name = raw_entry.name end
+        if raw_entry.recipe_desc then out.recipe_desc = raw_entry.recipe_desc end
+        if raw_entry.desc then out.desc = raw_entry.desc end
+        local quotes = raw_entry.quotes or raw_entry.descriptions
+        if type(quotes) == "table" and next(quotes) ~= nil then
+            out.quotes = DeepCloneMerge(quotes, nil)
+        end
+        if type(raw_entry.sources) == "table" and next(raw_entry.sources) ~= nil then
+            out.sources = DeepCloneMerge(raw_entry.sources, nil)
+        end
+        return out
+    end
+    return nil
+end
+
 function MetaManager:GetAllLocales()
     local langs = { zh = true, en = true }
     for lang_code, _ in pairs(self._custom_string_sources) do
         langs[lang_code] = true
     end
 
+    -- 确保已采集 items 以便收集外部引用依赖
+    local items_list = self._cache.items or self:CollectItems()
+    local exported_set, dep_set = self:_HarvestItemDependencies(items_list)
+
     local locales = {}
     for lang_code, _ in pairs(langs) do
-        locales[lang_code] = self:BuildLocaleBundle(lang_code)
+        local bundle = self:BuildLocaleBundle(lang_code)
+        local raw_items = bundle.ITEMS or {}
+        local filtered_items = {}
+
+        -- 1. 仅输出白名单内的导出物品（归一化 descriptions -> quotes）
+        for item_id, _ in pairs(exported_set) do
+            if raw_items[item_id] ~= nil then
+                filtered_items[item_id] = NormalizeLocaleItemEntry(raw_items[item_id])
+            end
+        end
+
+        -- 2. 补充被引用到的外部/原版依赖轻量名称（优先自定义译名 -> 当前游戏全局 STRINGS.NAMES）
+        for dep_id, _ in pairs(dep_set) do
+            if raw_items[dep_id] ~= nil then
+                local entry = raw_items[dep_id]
+                filtered_items[dep_id] = type(entry) == "table" and (entry.name or dep_id) or entry
+            elseif lang_code == self.lang and _G.STRINGS and _G.STRINGS.NAMES then
+                local native_name = _G.STRINGS.NAMES[string.upper(dep_id)]
+                if type(native_name) == "string" and native_name ~= "" then
+                    filtered_items[dep_id] = native_name
+                end
+            end
+        end
+
+        bundle.ITEMS = filtered_items
+        locales[lang_code] = bundle
     end
     return locales
 end
