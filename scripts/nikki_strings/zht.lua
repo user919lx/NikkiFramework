@@ -75,14 +75,37 @@ return {
                 },
             },
             mods = {
-                speed_mult     = "移動速度",
-                damage_mult    = "攻擊傷害",
-                attack_period  = "攻擊間隔",
-                absorb_percent = "傷害減免",
-                work_mult      = "工作效率",
-                res_regen      = "{res}恢複",
-                res_drain      = "{res}消耗",
-                per_sec        = "{val}/秒",
+                -- 戰鬥與防禦
+                atk          = "攻擊傷害",
+                dmg_taken    = "承受傷害",
+                lifesteal    = "攻擊吸血",
+                hit_freeze   = "受擊施加冰凍",
+                hit_shield   = "受擊觸髮力場護盾",
+                fire_dmg     = "火焰傷害承受",
+
+                -- 移動與交互
+                spd          = "移動速度",
+                beefalo      = "皮弗婁牛馴化速度",
+                craft_half   = "製作材料減半概率",
+
+                -- 生存與環境
+                sanity_regen = "理智恢複",
+                heat_ins     = "夏季隔熱",
+                cold_ins     = "冬季防寒",
+                light        = "光照半徑",
+                no_temp_rise = "體溫不會上昇",
+                no_temp_drop = "體溫不會下降",
+
+                -- 狀態免疫
+                no_burn      = "免疫着火",
+                no_freeze    = "免疫冰凍",
+                no_sleep     = "免疫催眠",
+                no_pin       = "免疫禁錮",
+
+                -- 通用格式（保留供 regen / drain 格式化使用）
+                res_regen    = "{res}恢複",
+                res_drain    = "{res}消耗",
+                per_sec      = "{val}/秒",
             },
             formats = {
                 require_tag = "需{tag}",

@@ -13,7 +13,7 @@ return {
     -- =========================================================
     -- 2. 框架内置 UI 文案（运行时提示 + 百科渲染字典）
     -- =========================================================
-    UI = {
+    UI        = {
         RANGE_TOGGLE = "Toggle Range Indicator",
 
         WHEEL = {
@@ -88,14 +88,37 @@ return {
 
             -- Effect 属性修饰器字典（供卡片底部 TraitsPanel 自动生成词条）
             mods = {
-                speed_mult     = "Move Speed",
-                damage_mult    = "Attack Damage",
-                attack_period  = "Attack Period",
-                absorb_percent = "Damage Reduction",
-                work_mult      = "Work Efficiency",
-                res_regen      = "{res} Regen",
-                res_drain      = "{res} Drain",
-                per_sec        = "{val}/s",
+                -- Combat & Defense
+                atk          = "Attack Damage",
+                dmg_taken    = "Damage Taken",
+                lifesteal    = "Lifesteal",
+                hit_freeze   = "Freeze Attacker on Hit",
+                hit_shield   = "Forcefield Chance on Hit",
+                fire_dmg     = "Fire Damage Taken",
+
+                -- Movement & Utility
+                spd          = "Movement Speed",
+                beefalo      = "Beefalo Domestication Rate",
+                craft_half   = "Half Crafting Cost Chance",
+
+                -- Survival & Environment
+                sanity_regen = "Sanity Regen",
+                heat_ins     = "Summer Insulation",
+                cold_ins     = "Winter Insulation",
+                light        = "Light Radius",
+                no_temp_rise = "Prevent Overheating",
+                no_temp_drop = "Prevent Freezing",
+
+                -- Status Immunities
+                no_burn      = "Burn Immunity",
+                no_freeze    = "Freeze Immunity",
+                no_sleep     = "Sleep Immunity",
+                no_pin       = "Pin Immunity",
+
+                -- Common formats
+                res_regen    = "{res} Regen",
+                res_drain    = "{res} Drain",
+                per_sec      = "{val}/s",
             },
             formats = {
                 require_tag = "Requires {tag}",
@@ -106,8 +129,8 @@ return {
     -- =========================================================
     -- 3. 实体词条占位桶（由业务侧 config.strings.en 深度合并覆盖）
     -- =========================================================
-    STATES  = {},
-    SKILLS  = {},
-    EFFECTS = {},
-    TAGS = {},
+    STATES    = {},
+    SKILLS    = {},
+    EFFECTS   = {},
+    TAGS      = {},
 }
