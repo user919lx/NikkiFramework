@@ -1,5 +1,6 @@
 -- scripts/resolvers/state_resolver.lua
 local BaseResolver = require("resolvers/base_resolver")
+
 local OFFICIAL_KEYS = {
     KEY_TAB = 9, KEY_KP_0 = 256, KEY_KP_1 = 257, KEY_KP_2 = 258, KEY_KP_3 = 259,
     KEY_KP_4 = 260, KEY_KP_5 = 261, KEY_KP_6 = 262, KEY_KP_7 = 263, KEY_KP_8 = 264,
@@ -28,6 +29,7 @@ local KEYCODE_TO_NAME = {}
 for name, code in pairs(OFFICIAL_KEYS) do
     KEYCODE_TO_NAME[code] = name
 end
+
 local StateResolver = Class(BaseResolver, function(self, defs)
     self._resolver_type = "state"
     BaseResolver._ctor(self, defs)
@@ -47,6 +49,29 @@ function StateResolver:OnDefAdded(state, def)
     end
 end
 
+function StateResolver:CompileWikiItem(id, def)
+    -- 把数字 Key 重新转回字符串，避免 JSON 生成稀疏 null 数组
+    local formatted_keys = nil
+    if def.keys and next(def.keys) then
+        formatted_keys = {}
+        for code, skill_id in pairs(def.keys) do
+            local key_name = tostring(code)
+            if type(code) == "number" and KEYCODE_TO_NAME[code] then
+                key_name = KEYCODE_TO_NAME[code]
+            end
+            formatted_keys[key_name] = skill_id
+        end
+    end
+
+    return {
+        id = id,
+        skills = def.skills,
+        effects = def.effects,
+        tags = def.tags,
+        keys = formatted_keys, -- 输出为 {"KEY_Z": "fireball"} 对象形式
+    }
+end
+
 function StateResolver:GetBadges(state)
     local def = self:GetDef(state)
     return def and def.badges or nil
@@ -57,31 +82,4 @@ function StateResolver:GetSkills(state)
     return def and def.skills or {}
 end
 
-function StateResolver:BuildWikiItemsByIds(ids)
-    local items = {}
-    for _, id in ipairs(ids) do
-        local def = self:GetDef(id)
-        if def then
-            -- 核心：把数字 Key 重新转回字符串，避免 JSON 生成 null 数组
-            local formatted_keys = nil
-            if def.keys and next(def.keys) then
-                formatted_keys = {}
-                for code, skill_id in pairs(def.keys) do
-                    local key_name = tostring(code)
-                    if type(code) == "number" and KEYCODE_TO_NAME[code] then
-                        key_name = KEYCODE_TO_NAME[code]
-                    end
-                    formatted_keys[key_name] = skill_id
-                end
-            end
-            table.insert(items, {
-                id = id,
-                skills = def.skills,
-                tags = def.tags,
-                keys = formatted_keys, -- 输出为 {"KEY_Z": "fireball"} 对象形式
-            })
-        end
-    end
-    return items
-end
 return StateResolver

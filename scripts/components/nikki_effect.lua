@@ -150,8 +150,8 @@ function NikkiEffect:_OnEffectEnd(id, context)
             self.inst:RemoveTag(tag)
         end
     end
-    if def.mods then
-        for mod_type, _ in pairs(def.mods) do
+    if def._compiled_mods then
+        for mod_type, _ in pairs(def._compiled_mods) do
             ModifierAdapter.Remove(self.inst, mod_type, id)
         end
     end
@@ -169,9 +169,13 @@ function NikkiEffect:_UpdateEffectLayers(id, context)
     local def = self:_GetDef(id)
     if not def then return end
 
-    if def.mods then
-        for mod_type, value in pairs(def.mods) do
-            ModifierAdapter.Apply(self.inst, mod_type, value, id)
+    if def._compiled_mods then
+        local layer = context.layers or 1
+        for mod_type, values in pairs(def._compiled_mods) do
+            local val = values[layer]
+            if val ~= nil then
+                ModifierAdapter.Apply(self.inst, mod_type, val, id)
+            end
         end
     end
     ApplyResourceRate(self.inst, id, def, context, "regen")

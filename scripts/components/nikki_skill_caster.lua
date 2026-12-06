@@ -161,6 +161,63 @@ function NikkiSkillCaster:_RefreshWheel()
     log.debug("[NikkiSkillCaster _RefreshWheel] Wheel items updated: %d", #self._wheel_items)
 end
 
+function NikkiSkillCaster:_ShowFailText(reason, data)
+    local mgr = NikkiManager.GetInstance()
+    local fmt = mgr:GetStringByPath("UI.FAIL." .. tostring(reason))
+    if type(fmt) ~= "string" or fmt == "" then
+        return false
+    end
+
+    local fmt_data = shallowcopy(data or {})
+    if fmt_data.res then
+        fmt_data.res = mgr:GetEntityName("RESOURCES", fmt_data.res, fmt_data.res)
+    end
+    if type(fmt_data.remaining) == "number" then
+        fmt_data.remaining = string.format("%.1f", fmt_data.remaining)
+    end
+
+    local msg = mgr:FormatText(fmt, fmt_data)
+    if msg == "" then
+        return false
+    end
+
+    if self.inst ~= nil and self.inst == ThePlayer then
+        mgr:ShowClientFailText(self.inst, msg)
+    elseif TheWorld.ismastersim and self.inst.userid then
+        SendModRPCToClient(GetClientModRPC("NikkiFramework", "ShowFailText"), self.inst.userid, msg)
+    end
+    return true
+end
+
+function NikkiSkillCaster:_Fail(skill_id, def, reason, data)
+    log.debug("[NikkiSkillCaster] Execute skill '%s' failed: %s", tostring(skill_id), tostring(reason))
+
+    -- 1. 优先执行技能自定义 on_fail
+    --    - 返回 true：已自行处理反馈（如播放动作/音效），跳过默认 FollowText
+    --    - 返回 string：重映射失败 reason（可选附带新 data），继续走默认 UI FollowText 通道
+    local handled = false
+    if def and type(def.on_fail) == "function" then
+        local ok, res, new_data = pcall(def.on_fail, self.inst, reason, data, def)
+        if not ok then
+            log.error("[NikkiSkillCaster] Error in on_fail for skill '%s': %s", tostring(skill_id), tostring(res))
+        elseif res == true then
+            handled = true
+        elseif type(res) == "string" and res ~= "" then
+            reason = res
+            if new_data ~= nil then
+                data = new_data
+            end
+        end
+    end
+
+    -- 2. 未被自定义接管且非被动子技能时，尝试弹出默认 FollowText
+    if not handled and def and not def.is_sub then
+        handled = self:_ShowFailText(reason, data)
+    end
+
+    return false, reason, data, handled
+end
+
 function NikkiSkillCaster:BuildBufferedAction(target, pos, skill_id, is_client)
     local skill_manager = GetSkillManager(self)
     if not skill_manager then return nil end
@@ -315,18 +372,19 @@ function NikkiSkillCaster:Execute(skill_id, params)
         log.debug("[NikkiSkillCaster] Skill '%s' is not added to the skill manager", tostring(skill_id))
         return false, "NOT_ADDED"
     end
-    if skill_manager:IsOnCooldown(skill_id) then
-        log.debug("[NikkiSkillCaster] Skill '%s' is on cooldown", tostring(skill_id))
-        return false, "ON_COOLDOWN"
-    end
 
+    if skill_manager:IsOnCooldown(skill_id) then
+        return self:_Fail(skill_id, def, "ON_COOLDOWN", {
+            remaining = skill_manager:GetCooldown(skill_id),
+        })
+    end
 
     if def.required_tags then
         for _, tag in ipairs(def.required_tags) do
             if not self.inst:HasTag(tag) then
-                log.debug("[NikkiSkillCaster] Skill '%s' requires tag '%s' which is missing", tostring(skill_id),
-                    tostring(tag))
-                return false, "MISSING_TAG: " .. tag
+                return self:_Fail(skill_id, def, "MISSING_TAG", {
+                    tag = tag,
+                })
             end
         end
     end
@@ -334,32 +392,25 @@ function NikkiSkillCaster:Execute(skill_id, params)
     if def.cost and def.cost.res and def.cost.amount and def.cost.amount > 0 then
         local current = ResourceAdapter.GetCurrent(self.inst, def.cost.res)
         if current < def.cost.amount then
-            local reason = string.upper(def.cost.res) .. "_NOT_ENOUGH"
-            log.debug("[NikkiSkillCaster] Not enough resource for skill '%s': %s (required: %d, current: %d)",
-                tostring(skill_id), reason, def.cost.amount, current)
-            return false, reason
+            return self:_Fail(skill_id, def, "NOT_ENOUGH_RESOURCE", {
+                res = def.cost.res,
+                required = def.cost.amount,
+                current = current,
+            })
         end
     end
 
     if def.fn then
-        local success, result, err = pcall(def.fn, self.inst, params, def)
+        local success, result, reject_reason, reject_data = pcall(def.fn, self.inst, params, def)
 
-        -- 情况 1：函数内部发生了代码崩溃 (Lua Error)
         if not success then
-            -- 此时 result 是真正的报错信息，必须用 error 级别打印出来方便修 Bug
             log.error("[NikkiSkillCaster] Execute skill '%s' CRASHED: %s", tostring(skill_id), tostring(result))
             return false, "LUA_ERROR"
         end
 
-        -- 情况 2：代码正常执行，但业务逻辑主动拦截并返回了 false
         if result == false then
-            -- 此时 err 才是开发者在 return false 时附带的原因
-            local reject_reason = err or "EXECUTION_REJECTED"
-            log.debug("[NikkiSkillCaster] Execute skill '%s' rejected: %s", tostring(skill_id), tostring(reject_reason))
-            return false, reject_reason
+            return self:_Fail(skill_id, def, reject_reason or "EXECUTION_REJECTED", reject_data)
         end
-
-        -- 情况 3：如果 result 为 true（或开发者忘了写 return 默认返回 nil），视为执行成功，继续往下走扣除消耗
     end
 
     if def.cost and def.cost.res and def.cost.amount and def.cost.amount > 0 then

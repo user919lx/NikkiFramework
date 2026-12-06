@@ -170,7 +170,7 @@ function ResourceAdapter.SetRegen(inst, res_id, rate, key)
         ResourceAdapter.RemoveRegen(inst, res_id, 0, key)
         return
     end
-    strategy.server.set_regen(inst, comp, rate, key)
+    strategy.server.set_regen(inst, comp, rate, key .. "_regen")
 end
 
 function ResourceAdapter.SetDrain(inst, res_id, rate, key)
@@ -181,19 +181,19 @@ function ResourceAdapter.SetDrain(inst, res_id, rate, key)
         ResourceAdapter.RemoveDrain(inst, res_id, 0, key)
         return
     end
-    strategy.server.set_regen(inst, comp, -rate, key)
+    strategy.server.set_regen(inst, comp, -rate, key .. "_drain")
 end
 
 function ResourceAdapter.RemoveRegen(inst, res_id, rate, key)
     local comp, strategy = GetComponentAndStrategy(inst, res_id)
     if not comp or not strategy then return end
-    strategy.server.remove_regen(inst, comp, rate, key)
+    strategy.server.remove_regen(inst, comp, rate, key .. "_regen")
 end
 
 function ResourceAdapter.RemoveDrain(inst, res_id, rate, key)
     local comp, strategy = GetComponentAndStrategy(inst, res_id)
     if not comp or not strategy then return end
-    strategy.server.remove_regen(inst, comp, rate, key)
+    strategy.server.remove_regen(inst, comp, rate, key .. "_drain")
 end
 
 function ResourceAdapter.GetAllKeys()

@@ -10,19 +10,70 @@ end)
 local function GenerateAuraEffectId(effect_id)
     return "_effect_aura_" .. effect_id
 end
+
+local function CompileModCurve(spec, max_layers)
+    if type(spec) == "number" then
+        spec = { base = spec, step = spec }
+    elseif type(spec) ~= "table" then
+        return nil
+    end
+
+    max_layers = math.max(1, max_layers or 1)
+
+    -- 支持逐层自定义数组写法，如 { 0.5, 0.7, 0.85, 0.9 }
+    if spec[1] ~= nil then
+        local table_by_layer = {}
+        local last_val = spec[1]
+        for layer = 1, max_layers do
+            if spec[layer] ~= nil then
+                last_val = spec[layer]
+            end
+            table_by_layer[layer] = last_val
+        end
+        return table_by_layer
+    end
+
+    local base = spec.base or 0
+    local max_val = spec.max
+    local step = spec.step
+
+    if step == nil then
+        if max_val ~= nil and max_layers > 1 then
+            step = (max_val - base) / (max_layers - 1)
+        else
+            step = 0
+        end
+    end
+
+    local table_by_layer = {}
+    for layer = 1, max_layers do
+        local val = base + step * (layer - 1)
+        if max_val ~= nil then
+            if max_val >= base then
+                val = math.min(val, max_val)
+            else
+                val = math.max(val, max_val)
+            end
+        end
+        table_by_layer[layer] = val
+    end
+    return table_by_layer
+end
+
 -- ============================================================
 -- 编译
 -- ============================================================
 function EffectResolver:OnDefAdded(id, def)
     def.is_aura = def.aura ~= nil
     if def.aura then
+        -- 提前留存光环半径供 CompileWikiItem 读取（后续 def.aura 会被置空）
+        def._aura_radius = def.aura.radius
+
         local raw_effect = def.aura.effect
         local aura_effect_id = nil
         if type(raw_effect) == "string" then
-            -- 语法糖：字符串直接视为已有的 effect_id，不生成也不注册
             aura_effect_id = raw_effect
         elseif raw_effect ~= nil then
-            -- 表格或其他定义：生成新子 ID 并注册
             aura_effect_id = GenerateAuraEffectId(id)
             self:AddDefs({ [aura_effect_id] = raw_effect })
         end
@@ -57,7 +108,6 @@ function EffectResolver:OnDefAdded(id, def)
                         on_exit = aura_cfg.on_exit,
                     })
                 end
-                -- 将光环实体句柄存入外层 Effect 的生命周期上下文
                 context.aura_inst = aura_inst
             end
             if old_on_apply then
@@ -77,6 +127,75 @@ function EffectResolver:OnDefAdded(id, def)
         end
         def.aura = nil
     end
+
+    if type(def.cancel_events) == "table" and next(def.cancel_events) ~= nil then
+        local cancel_events = def.cancel_events
+        local old_on_apply = def.on_apply
+        def.on_apply = function(inst, context)
+            if old_on_apply then
+                old_on_apply(inst, context)
+            end
+
+            if not context._cancel_listeners then
+                context._cancel_listeners = {}
+                for event_name, cond in pairs(cancel_events) do
+                    local listener = function(src, data)
+                        local should_cancel = (cond == true)
+                            or (type(cond) == "function" and cond(inst, data, context) == true)
+                        if should_cancel and inst.components.nikki_effect then
+                            inst.components.nikki_effect:Remove(id, true)
+                        end
+                    end
+                    inst:ListenForEvent(event_name, listener)
+                    context._cancel_listeners[event_name] = listener
+                end
+            end
+        end
+
+        local old_on_remove = def.on_remove
+        def.on_remove = function(inst, context)
+            if context._cancel_listeners then
+                for event_name, listener in pairs(context._cancel_listeners) do
+                    inst:RemoveEventCallback(event_name, listener)
+                end
+                context._cancel_listeners = nil
+            end
+
+            if old_on_remove then
+                old_on_remove(inst, context)
+            end
+        end
+        def.cancel_events = nil
+    end
+
+    if def.mods then
+        local max_layers = def.stack and def.stack.max or 1
+        def._compiled_mods = {}
+        for mod_type, spec in pairs(def.mods) do
+            local compiled = CompileModCurve(spec, max_layers)
+            if compiled then
+                def._compiled_mods[mod_type] = compiled
+            else
+                log.warn("[EffectResolver] Invalid mod spec for '%s' in effect '%s'", tostring(mod_type), tostring(id))
+            end
+        end
+    end
+end
+
+function EffectResolver:CompileWikiItem(id, def)
+    return {
+        id = id,
+        duration = def.duration,
+        stack = def.stack,
+        mods = def.mods,
+        tags = def.tags,
+        drain = def.drain,
+        regen = def.regen,
+        cost = def.cost,
+        params = def.params,
+        is_aura = def.is_aura or false,
+        aura_radius = def._aura_radius,
+    }
 end
 
 -- ============================================================
@@ -98,24 +217,4 @@ function EffectResolver:HasFn(id)
     return def and type(def.fn) == "function"
 end
 
-function EffectResolver:BuildWikiItemsByIds(ids)
-    local items = {}
-    for _, id in ipairs(ids) do
-        local def = self:GetDef(id)
-        if def then
-            table.insert(items, {
-                id = id,
-                duration = def.duration,
-                stack = def.stack,
-                mods = def.mods,
-                tags = def.tags,
-                drain = def.drain,
-                regen = def.regen,
-                cost = def.cost,
-                is_aura = def.is_aura or false,
-            })
-        end
-    end
-    return items
-end
 return EffectResolver
