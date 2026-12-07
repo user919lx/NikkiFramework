@@ -21,7 +21,7 @@ local function DeepCloneMerge(base, override)
     if type(override) == "table" then
         for k, v in pairs(override) do
             if type(v) == "table" and type(result[k]) == "table"
-               and not IsEntryLeaf(v) and not IsEntryLeaf(result[k]) then
+                and not IsEntryLeaf(v) and not IsEntryLeaf(result[k]) then
                 -- 仅当双方都是“纯目录表”时继续递归合并
                 result[k] = DeepCloneMerge(result[k], v)
             elseif type(v) == "table" then
@@ -401,6 +401,7 @@ local MetaManager = Class(function(self, manager)
         },
     }
     self._modifier_meta = {}
+    self._tag_meta = {}
     self._initial_configs = {}
 
     -- 3. 内存注册表（游戏内 UI / 悬浮窗 / 未来 DSL 解析器直接读取）
@@ -459,6 +460,15 @@ function MetaManager:LoadConfig(config)
                     if resolver then
                         resolver:AddWikiSkip(list)
                     end
+                end
+            end
+        end
+
+        -- 解析标签展示元数据（如 hidden = true）
+        if type(wiki_cfg.tags) == "table" then
+            for tag_id, meta in pairs(wiki_cfg.tags) do
+                if type(tag_id) == "string" and type(meta) == "table" then
+                    self._tag_meta[tag_id] = DeepCloneMerge(self._tag_meta[tag_id], meta)
                 end
             end
         end
@@ -614,6 +624,7 @@ function MetaManager:RefreshCoreCache()
         end
     end
     self._cache.modifiers = modifiers
+    self._cache.tags = DeepCloneMerge(self._tag_meta, nil)
 
     self._index.effects = BuildIdIndex(self._cache.effects)
     self._index.skills = BuildIdIndex(self._cache.skills)
@@ -830,6 +841,7 @@ function MetaManager:BuildMetaSnapshot(refresh_providers)
         },
         resources = self._cache.resources,
         modifiers = self._cache.modifiers,
+        tags = self._cache.tags,
         effects = self._cache.effects,
         skills = self._cache.skills,
         states = self._cache.states,

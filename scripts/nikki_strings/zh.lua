@@ -37,14 +37,28 @@ return {
             aoe     = "范围",
             sub     = "派生",
         },
-        aoe_types = {
-            circle = "圆形",
-            cone   = "扇形",
-            line   = "直线",
-            self   = "自身",
+        aoe = {
+            anchors = {
+                point = "目标点",
+                self  = "自身",
+                dir   = "朝向",
+            },
+            shapes = {
+                circle = "圆形",
+                cone   = "扇形",
+                line   = "直线",
+            },
+            combos = {
+                point_circle = "指定区域",
+                point_cone   = "目标扇形",
+                self_circle  = "自身周围",
+                self_cone    = "自身扇形",
+                dir_line     = "前方直线",
+                dir_cone     = "前方扇形",
+            },
         },
         formats = {
-            require_tag = "需{tag}",
+            require_tag = "要求 {tag}",
             res_regen   = "{res}回复",
             res_drain   = "{res}消耗",
             per_sec     = "{val}/秒",
