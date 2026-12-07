@@ -103,17 +103,17 @@ return {
     },
     TRIGGERS  = {
         events = {
-            onhitother     = "攻击命中时",
-            attacked       = "受到攻击时",
-            equip          = "装备时",
-            unequip        = "卸下时",
-            death          = "死亡时",
-            locomote       = "移动时",
-            oneat          = { name = "进食时" },
-            newstate       = { name = "状态切换时" },
-            fishingcollect = { name = "陆钓上鱼时" },
-            fishcaught     = { name = "海钓上鱼时" },
-            finishedwork   = { name = "完成工作时" }, -- 全局中性兜底
+            onhitother     = "攻击命中",
+            attacked       = "受到攻击",
+            equip          = "装备",
+            unequip        = "卸下",
+            death          = "死亡",
+            locomote       = "移动",
+            oneat          = { name = "进食" },
+            newstate       = { name = "状态切换" },
+            fishingcollect = { name = "陆钓上鱼" },
+            fishcaught     = { name = "海钓上鱼" },
+            finishedwork   = { name = "完成工作" }, -- 全局中性兜底
         },
         actions = {
             CHOP    = "砍伐时",
