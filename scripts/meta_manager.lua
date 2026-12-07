@@ -7,6 +7,9 @@ local GenerateToggleEffectId = NikkiUtil.GenerateToggleEffectId
 -- ============================================================
 -- 本地化与通用辅助函数
 -- ============================================================
+local function IsEntryLeaf(v)
+    return type(v) ~= "table" or v.name ~= nil
+end
 
 local function DeepCloneMerge(base, override)
     local result = {}
@@ -17,11 +20,15 @@ local function DeepCloneMerge(base, override)
     end
     if type(override) == "table" then
         for k, v in pairs(override) do
-            if type(v) == "table" and type(result[k]) == "table" then
+            if type(v) == "table" and type(result[k]) == "table"
+               and not IsEntryLeaf(v) and not IsEntryLeaf(result[k]) then
+                -- 仅当双方都是“纯目录表”时继续递归合并
                 result[k] = DeepCloneMerge(result[k], v)
             elseif type(v) == "table" then
+                -- 词条叶子（如 { name, desc }）整块深拷贝替换，不残留旧字段
                 result[k] = DeepCloneMerge(v, nil)
             else
+                -- 字符串等标量词条直接覆盖
                 result[k] = v
             end
         end
