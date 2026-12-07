@@ -21,7 +21,7 @@ return {
         labels = {
             cost         = "消耗",
             cd           = "冷却",
-            aoe          = "范围",
+            aoe          = "区域",
             radiusSuffix = "半径 ",
             needPrefix   = "需",
             duration     = "持续时间",
@@ -49,7 +49,7 @@ return {
                 line   = "直线",
             },
             combos = {
-                point_circle = "指定区域",
+                point_circle = "指定位置",
                 point_cone   = "目标扇形",
                 self_circle  = "自身周围",
                 self_cone    = "自身扇形",
