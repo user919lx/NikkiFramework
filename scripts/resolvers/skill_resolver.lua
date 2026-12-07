@@ -261,29 +261,83 @@ local function ResolveSkillBadges(def, is_passive, effective_is_aoe)
     return badges
 end
 
+--- 根据技能正交属性推导展示徽章（供游戏内内置百科与 Vue 前端共用，支持 def.wiki.badges 追加业务自定义徽章）
+local function ResolveSkillBadges(def, is_passive, effective_is_aoe)
+    local is_sub = rawget(def, "is_sub") or false
+    -- 子技能仅读取自身显式声明的展示与身份字段，不穿透元表继承父级字段
+    local read_own = is_sub and function(k) return rawget(def, k) end or function(k) return def[k] end
+
+    local raw_wiki = read_own("wiki")
+    local wiki_cfg = type(raw_wiki) == "table" and raw_wiki or {}
+    local is_toggle = read_own("is_toggle") or false
+
+    local badges = {}
+    local seen = {}
+
+    local function push_badge(b)
+        if type(b) == "string" and b ~= "" and not seen[b] then
+            seen[b] = true
+            table.insert(badges, b)
+        end
+    end
+
+    -- 1. 核心机制类型（互斥优先级：切换 > 被动 > 主动）
+    if is_toggle then
+        push_badge("toggle")
+    elseif is_passive and not is_sub then
+        push_badge("passive")
+    elseif not is_sub then
+        push_badge("active")
+    end
+
+    -- 2. 附加形态标签（严格依据框架声明字段）
+    if is_sub then
+        push_badge("sub")
+    end
+    if effective_is_aoe then
+        push_badge("aoe")
+    end
+
+    -- 3. 追加业务侧自定义徽章（自动去重）
+    if type(wiki_cfg.badges) == "table" then
+        for _, b in ipairs(wiki_cfg.badges) do
+            push_badge(b)
+        end
+    end
+
+    return badges
+end
+
 function SkillResolver:CompileWikiItem(id, def)
-    local wiki_cfg = type(def.wiki) == "table" and def.wiki or {}
-    local is_passive = def.is_passive ~= nil and def.is_passive or (def.fn == nil)
+    local is_sub = rawget(def, "is_sub") or false
+    -- 子技能隔离父级身份与展示字段（rawget），执行与数值参数（params/cost/cd/range）保留元表继承
+    local read_own = is_sub and function(k) return rawget(def, k) end or function(k) return def[k] end
+
+    local raw_wiki = read_own("wiki")
+    local wiki_cfg = type(raw_wiki) == "table" and raw_wiki or {}
+
+    local raw_passive = read_own("is_passive")
+    local is_passive = raw_passive ~= nil and raw_passive or (rawget(def, "fn") == nil)
     local effective_is_aoe = (def.is_aoe or false) and (wiki_cfg.aoe ~= false)
 
     local item = {
         id = id,
         -- 正交原子属性（供逻辑判断与高阶筛选）
         is_passive = is_passive,
-        is_toggle = def.is_toggle or false,
-        toggle_effect_id = def.toggle_effect_id,
+        is_toggle = read_own("is_toggle") or false,
+        toggle_effect_id = read_own("toggle_effect_id"),
         is_aoe = effective_is_aoe,
-        is_wheel = def.is_wheel or false,
-        is_sub = def.is_sub or false,
-        parent_skill = def.parent_skill,
+        is_wheel = read_own("is_wheel") or false,
+        is_sub = is_sub,
+        parent_skill = rawget(def, "parent_skill"),
         client_only = def.client_only or false,
         -- 派生展示编排（供游戏内百科与 Vue 卡片直接渲染）
         badges = ResolveSkillBadges(def, is_passive, effective_is_aoe),
         -- 挂载与数值
-        sub_skills = def._sub_skills,
-        effects = def.effects,
+        sub_skills = rawget(def, "_sub_skills"),
+        effects = read_own("effects"),
         params = def.params,
-        tags = def.tags,
+        tags = read_own("tags"),
         -- 执行
         range = def.range,
         cost = def.cost,
