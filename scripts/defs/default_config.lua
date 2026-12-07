@@ -16,6 +16,7 @@ return {
     custom_modifiers = {
         -- 攻击倍率增量 (正数为加攻)
         atk = {
+            meta = { rule = "multiply", format = "percent", display = "multiplier" },
             apply = function(inst, val, key)
                 if inst.components.combat and inst.components.combat.externaldamagemultipliers then
                     inst.components.combat.externaldamagemultipliers:SetModifier(inst, val, key)
@@ -29,6 +30,7 @@ return {
         },
         -- 承受伤害倍率增量 (正数为易伤，负数为减伤，在防具结算后生效)
         dmg_taken = {
+            meta = { rule = "multiply", format = "percent", display = "multiplier" },
             apply = function(inst, val, key)
                 if inst.components.combat and inst.components.combat.externaldamagetakenmultipliers then
                     inst.components.combat.externaldamagetakenmultipliers:SetModifier(inst, val, key)
@@ -42,6 +44,7 @@ return {
         },
         -- 移速倍率增量 (正数为加速)
         spd = {
+            meta = { rule = "multiply", format = "percent", display = "multiplier" },
             apply = function(inst, val, key)
                 if inst.components.locomotor then
                     inst.components.locomotor:SetExternalSpeedMultiplier(inst, key, val)
@@ -55,6 +58,7 @@ return {
         },
         -- 火焰伤害倍率
         fire_dmg = {
+            meta = { rule = "multiply", format = "percent", display = "multiplier" },
             apply = function(inst, val, key)
                 if inst.components.health and inst.components.health.externalfiredamagemultipliers then
                     inst.components.health.externalfiredamagemultipliers:SetModifier(inst, val, key)
@@ -68,6 +72,7 @@ return {
         },
         -- 免疫着火（原生 fireimmune 标签）
         no_burn = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 if not inst._nikki_no_burn then
@@ -97,6 +102,7 @@ return {
         },
         -- 免疫昏睡
         no_sleep = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 if inst.components.grogginess then
@@ -111,6 +117,7 @@ return {
         },
         -- 免疫禁锢（钢羊浓痰，原生 canbepinned 字段）
         no_pin = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.pinnable
@@ -139,6 +146,7 @@ return {
         },
         -- 免疫冰冻（实例级 redirectfn 回调）
         no_freeze = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.freezable
@@ -182,6 +190,7 @@ return {
         },
         -- 皮弗娄牛驯化获取速度加成（底层为局部函数，仅此处保留 Upvalue Patch）
         beefalo = {
+            meta = { rule = "add", format = "percent", display = "sign" },
             init = function(env)
                 local Domesticatable = require("components/domesticatable")
                 local DoDeltaDomestication = UpvalueHelper.GetUpvalue(Domesticatable.DeltaDomestication,
@@ -217,6 +226,7 @@ return {
         },
         -- 隔热值（原生 SourceModifierList 累加）
         heat_ins = {
+            meta = { rule = "add", format = "number", display = "sign" },
             apply = function(inst, val, key)
                 if inst.components.temperature then
                     inst.components.temperature:SetInsulationModifier(SEASONS.SUMMER, inst, val, key)
@@ -230,6 +240,7 @@ return {
         },
         -- 防寒值（原生 SourceModifierList 累加）
         cold_ins = {
+            meta = { rule = "add", format = "number", display = "sign" },
             apply = function(inst, val, key)
                 if inst.components.temperature then
                     inst.components.temperature:SetInsulationModifier(SEASONS.WINTER, inst, val, key)
@@ -243,6 +254,7 @@ return {
         },
         -- 体温绝不上升
         no_temp_rise = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.temperature
@@ -281,6 +293,7 @@ return {
         },
         -- 体温绝不下降
         no_temp_drop = {
+            meta = { rule = "add", format = "boolean", display = "plain" },
             apply = function(inst, val, key)
                 if val ~= true then return end
                 local comp = inst.components.temperature
@@ -319,6 +332,7 @@ return {
         },
         -- 攻击吸血倍率（实例级 onhitother 事件 + SourceModifierList 累加）
         lifesteal = {
+            meta = { rule = "add", format = "percent", display = "sign" },
             apply = function(inst, val, key)
                 if not inst._nikki_lifesteal then
                     inst._nikki_lifesteal = SourceModifierList(inst, 0, SourceModifierList.additive)
@@ -352,6 +366,7 @@ return {
         },
         -- 受击施加冰冻层数（实例级 attacked 事件 + SourceModifierList 累加）
         hit_freeze = {
+            meta = { rule = "add", format = "percent", display = "sign" },
             apply = function(inst, val, key)
                 if not inst._nikki_hit_freeze then
                     inst._nikki_hit_freeze = SourceModifierList(inst, 0, SourceModifierList.additive)
@@ -380,6 +395,7 @@ return {
         },
         -- 受击概率触发内置 forcefield 力场护盾（累加触发概率，如 0.07 = 7%）
         hit_shield = {
+            meta = { rule = "add", format = "percent", display = "sign" },
             apply = function(inst, val, key)
                 if not inst.components.combat then return end
 
@@ -416,6 +432,7 @@ return {
         },
         -- 精神回复 （每秒数值，月岛/启蒙地带自动正负反转）
         sanity_regen = {
+            meta = { rule = "add", format = "number", display = "sign" },
             apply = function(inst, val, key)
                 local sanity = inst.components.sanity
                 if not sanity or not sanity.externalmodifiers then return end
@@ -451,6 +468,7 @@ return {
         },
         -- 制作时概率触发素材减半（累加触发概率，如 0.25 = 25% 概率）
         craft_half = {
+            meta = { rule = "add", format = "percent", display = "sign" },
             apply = function(inst, val, key)
                 local comp = inst.components.builder
                 if not comp then return end
@@ -481,6 +499,7 @@ return {
         },
         -- 自身发光（参数为光照半径，单位：DST 距离单位 ，<= 0 关闭，多来源取最大值）
         light = {
+            meta = { rule = "add", format = "number", display = "plain" },
             apply = function(inst, val, key)
                 if not inst._nikki_lights then
                     inst._nikki_lights = {}

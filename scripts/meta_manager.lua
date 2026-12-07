@@ -388,7 +388,7 @@ local MetaManager = Class(function(self, manager)
     self.strings = {}
     self._custom_string_sources = {}
 
-    -- 2. 跳过配置、物品 list + rules & 初始配置快照
+    -- 2. 跳过配置、物品 list + rules、修饰器元数据 & 初始配置快照
     self._wiki_skip = {
         resources = {},
     }
@@ -400,6 +400,7 @@ local MetaManager = Class(function(self, manager)
             components = {},
         },
     }
+    self._modifier_meta = {}
     self._initial_configs = {}
 
     -- 3. 内存注册表（游戏内 UI / 悬浮窗 / 未来 DSL 解析器直接读取）
@@ -502,6 +503,21 @@ function MetaManager:LoadConfig(config)
             self._initial_configs.player = config.apply_to.player.initial
         end
     end
+
+    -- 提取修饰器规则元数据（框架默认 + 业务扩展，业务优先覆盖）
+    if type(config.custom_modifiers) == "table" then
+        for mod_key, strategy in pairs(config.custom_modifiers) do
+            if type(strategy) == "table" then
+                local m = type(strategy.meta) == "table" and strategy.meta or {}
+                local existing = self._modifier_meta[mod_key] or {}
+                self._modifier_meta[mod_key] = {
+                    rule    = m.rule or existing.rule or "add",
+                    format  = m.format or existing.format or "number",
+                    display = m.display or existing.display or "sign",
+                }
+            end
+        end
+    end
 end
 
 function MetaManager:_BuildMergedItemRules()
@@ -582,6 +598,22 @@ function MetaManager:RefreshCoreCache()
     self._cache.effects = effect_resolver and effect_resolver:GetAllWikiItems() or {}
     self._cache.skills = skill_resolver and skill_resolver:GetAllWikiItems() or {}
     self._cache.states = state_resolver and state_resolver:GetAllWikiItems() or {}
+
+    local modifiers = {}
+    for _, mod_key in ipairs(self._manager:GetModifierKeys() or {}) do
+        local m = self._modifier_meta[mod_key]
+        modifiers[mod_key] = {
+            rule    = (m and m.rule) or "add",
+            format  = (m and m.format) or "number",
+            display = (m and m.display) or "sign",
+        }
+    end
+    for mod_key, m in pairs(self._modifier_meta) do
+        if modifiers[mod_key] == nil then
+            modifiers[mod_key] = DeepCloneMerge(m, nil)
+        end
+    end
+    self._cache.modifiers = modifiers
 
     self._index.effects = BuildIdIndex(self._cache.effects)
     self._index.skills = BuildIdIndex(self._cache.skills)
@@ -797,6 +829,7 @@ function MetaManager:BuildMetaSnapshot(refresh_providers)
             external_assets = external_assets,
         },
         resources = self._cache.resources,
+        modifiers = self._cache.modifiers,
         effects = self._cache.effects,
         skills = self._cache.skills,
         states = self._cache.states,
@@ -1018,6 +1051,11 @@ local function WriteJsonPersistent(filename, payload, on_done)
         if on_done then on_done(false) end
         return false
     end
+
+    -- 修复饥荒内置 json.encode 将单引号 ' 非法转义为 \' 的标准兼容性问题
+    encoded = encoded:gsub("(\\+)'", function(bs)
+        return (#bs % 2 == 1) and (bs:sub(1, -2) .. "'") or (bs .. "'")
+    end)
 
     TheSim:SetPersistentString(filename, encoded, false, function(io_success)
         if io_success then
