@@ -31,11 +31,11 @@ return {
             infinite     = "常驻",
         },
         badges = {
-            active  = "主动",
-            passive = "被动",
-            toggle  = "切换",
-            aoe     = "范围",
-            sub     = "派生",
+            passive = "被动", -- Passive
+            toggle  = "切换", -- Toggle
+            wheel   = "轮盘", -- Wheel
+            action  = "动作", -- Action
+            aoe     = "范围", -- AoE
         },
         aoe = {
             anchors = {

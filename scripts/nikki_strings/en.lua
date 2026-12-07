@@ -32,11 +32,12 @@ return {
             infinite     = "Permanent",
         },
         badges = {
-            active  = "Active",
+            -- active  = "Active", <-- 删除这一行
             passive = "Passive",
             toggle  = "Toggle",
+            wheel   = "Wheel",
+            action  = "Action",
             aoe     = "AoE",
-            sub     = "Sub-skill",
         },
         aoe_types = {
             circle = "Circle",
