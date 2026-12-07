@@ -53,7 +53,6 @@ return {
     STATES    = {},
     SKILLS    = {},
     EFFECTS   = {},
-    TAGS      = {},
     ITEMS     = {},
 
     RESOURCES = {
@@ -61,7 +60,20 @@ return {
         sanity = "Sanity",
         hunger = "Hunger",
     },
-
+    TAGS = {
+        fireimmune = {
+            name = "Ignition Immune",
+        },
+        preparedfood = {
+            name = "Crock Pot Food",
+        },
+        meat = {
+            name = "Meat",
+        },
+        rangedweapon = {
+            name = "Ranged Weapon",
+        },
+    },
     TRIGGERS  = {
         events = {
             onhitother = "On Hit",

@@ -45,6 +45,9 @@ return {
         },
         formats = {
             require_tag = "需{tag}",
+            res_regen   = "{res}回复",
+            res_drain   = "{res}消耗",
+            per_sec     = "{val}/秒",
         },
         source_templates = {
             recipe           = "制作栏制作（{level}）",
@@ -64,8 +67,21 @@ return {
     STATES    = {},
     SKILLS    = {},
     EFFECTS   = {},
-    TAGS      = {},
     ITEMS     = {},
+    TAGS      = {
+        fireimmune = {
+            name = "点燃免疫",
+        },
+        preparedfood = {
+            name = "烹饪锅料理",
+        },
+        meat = {
+            name = "肉类",
+        },
+        rangedweapon = {
+            name = "远程武器",
+        },
+    },
     RESOURCES = {
         health = "生命值",
         sanity = "理智值",
@@ -73,12 +89,12 @@ return {
     },
     TRIGGERS  = {
         events = {
-            onhitother = "攻击命中时",
-            attacked   = "受到攻击时",
-            equip      = "装备时",
-            unequip    = "卸下时",
-            death      = "死亡时",
-            locomote   = "移动时",
+            onhitother     = "攻击命中时",
+            attacked       = "受到攻击时",
+            equip          = "装备时",
+            unequip        = "卸下时",
+            death          = "死亡时",
+            locomote       = "移动时",
             oneat          = { name = "进食时" },
             newstate       = { name = "状态切换时" },
             fishingcollect = { name = "陆钓上鱼时" },
