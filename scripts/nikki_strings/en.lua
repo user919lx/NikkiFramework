@@ -1,136 +1,161 @@
 -- scripts/nikki_strings/en.lua
 -- 框架内置英文兜底语言包（同时作为所有语种缺省键值的基准回退）
 return {
-    -- =========================================================
-    -- 1. 公共基础资源兜底（业务自定义资源在 config.strings 中追加）
-    -- =========================================================
-    RESOURCES = {
-        health = "Health",
-        sanity = "Sanity",
-        hunger = "Hunger",
-    },
-
-    -- =========================================================
-    -- 2. 框架内置 UI 文案（运行时提示 + 百科渲染字典）
-    -- =========================================================
+    -- 游戏内运行时 UI 提示
     UI        = {
         RANGE_TOGGLE = "Toggle Range Indicator",
-
         WHEEL = {
             LABEL = "{name}\n({info})",
             COST  = "{amount} {res}",
             CD    = "{cd}s CD",
             SEP   = " · ",
         },
-
         FAIL = {
             ON_COOLDOWN         = "Cooldown: {remaining}s",
             NOT_ENOUGH_RESOURCE = "Not enough {res}",
-            MISSING_TAG         = nil, -- 默认静默，交由技能 on_fail 自定义处理
-        },
-
-        -- 百科与技能卡片模板字典（供 Vue 与未来游戏内百科共用）
-        WIKI = {
-            -- 对应 SkillCard.vue 的 labels.xxx 以及通用属性标签
-            labels = {
-                cost         = "Cost",
-                cd           = "Cooldown",
-                aoe          = "AoE",
-                radiusSuffix = "Radius ",
-                needPrefix   = "Req. ",
-                duration     = "Duration",
-                stack        = "Max Stacks",
-                seconds      = "{val}s",
-                layers       = "{val} stacks",
-                infinite     = "Permanent",
-            },
-
-            -- 框架自动推断的技能类型徽章
-            badges = {
-                active  = "Active",
-                passive = "Passive",
-                toggle  = "Toggle",
-                aoe     = "AoE",
-                sub     = "Sub-skill",
-            },
-
-            -- 范围形状标签
-            aoe_types = {
-                circle = "Circle",
-                cone   = "Cone",
-                line   = "Line",
-                self   = "Self",
-            },
-
-            -- 触发器时机前缀（模板自动拼装为【xxx】）
-            triggers = {
-                events = {
-                    onhitother    = "On Hit",
-                    onattackother = "On Attack",
-                    attacked      = "When Attacked",
-                    killed        = "On Kill",
-                    equip         = "On Equip",
-                    unequip       = "On Unequip",
-                    death         = "On Death",
-                    locomote      = "While Moving",
-                },
-                actions = {
-                    CHOP    = "On Chop",
-                    MINE    = "On Mine",
-                    DIG     = "On Dig",
-                    HAMMER  = "On Hammer",
-                    PICK    = "On Pick",
-                    HARVEST = "On Harvest",
-                    COOK    = "On Cook",
-                    BUILD   = "On Build",
-                },
-            },
-
-            -- Effect 属性修饰器字典（供卡片底部 TraitsPanel 自动生成词条）
-            mods = {
-                -- Combat & Defense
-                atk          = "Attack Damage",
-                dmg_taken    = "Damage Taken",
-                lifesteal    = "Lifesteal",
-                hit_freeze   = "Freeze Attacker on Hit",
-                hit_shield   = "Forcefield Chance on Hit",
-                fire_dmg     = "Fire Damage Taken",
-
-                -- Movement & Utility
-                spd          = "Movement Speed",
-                beefalo      = "Beefalo Domestication Rate",
-                craft_half   = "Half Crafting Cost Chance",
-
-                -- Survival & Environment
-                sanity_regen = "Sanity Regen",
-                heat_ins     = "Summer Insulation",
-                cold_ins     = "Winter Insulation",
-                light        = "Light Radius",
-                no_temp_rise = "Prevent Overheating",
-                no_temp_drop = "Prevent Freezing",
-
-                -- Status Immunities
-                no_burn      = "Burn Immunity",
-                no_freeze    = "Freeze Immunity",
-                no_sleep     = "Sleep Immunity",
-                no_pin       = "Pin Immunity",
-
-                -- Common formats
-                res_regen    = "{res} Regen",
-                res_drain    = "{res} Drain",
-                per_sec      = "{val}/s",
-            },
-            formats = {
-                require_tag = "Requires {tag}",
-            },
+            -- MISSING_TAG      = "Missing required condition", -- 按需在业务侧覆盖
         },
     },
 
-    -- =========================================================
-    -- 3. 实体词条占位桶（由业务侧 config.strings.en 深度合并覆盖）
-    -- =========================================================
+    -- 百科界面模板字典
+    WIKI      = {
+        labels = {
+            cost         = "Cost",
+            cd           = "Cooldown",
+            aoe          = "AoE",
+            radiusSuffix = "Radius ",
+            needPrefix   = "Req. ",
+            duration     = "Duration",
+            stack        = "Max Stacks",
+            seconds      = "{val}s",
+            layers       = "{val} stacks",
+            infinite     = "Permanent",
+        },
+        badges = {
+            active  = "Active",
+            passive = "Passive",
+            toggle  = "Toggle",
+            aoe     = "AoE",
+            sub     = "Sub-skill",
+        },
+        aoe_types = {
+            circle = "Circle",
+            cone   = "Cone",
+            line   = "Line",
+            self   = "Self",
+        },
+        formats = {
+            require_tag = "Requires {tag}",
+        },
+    },
+
+    -- 核心实体与机制词条（业务侧同名表直接合并扩展）
     STATES    = {},
     SKILLS    = {},
     EFFECTS   = {},
     TAGS      = {},
+    ITEMS     = {},
+
+    RESOURCES = {
+        health = "Health",
+        sanity = "Sanity",
+        hunger = "Hunger",
+    },
+
+    TRIGGERS  = {
+        events = {
+            onhitother = "On Hit",
+            attacked   = "When Attacked",
+            equip      = "On Equip",
+            unequip    = "On Unequip",
+            death      = "On Death",
+            locomote   = "While Moving",
+        },
+        actions = {
+            CHOP    = "On Chop",
+            MINE    = "On Mine",
+            DIG     = "On Dig",
+            HAMMER  = "On Hammer",
+            PICK    = "On Pick",
+            HARVEST = "On Harvest",
+            COOK    = "On Cook",
+            BUILD   = "On Build",
+        },
+    },
+
+    MODS      = {
+        -- Combat & Defense
+        atk = {
+            name = "Attack Multiplier",
+        },
+        dmg_taken = {
+            name = "Damage Taken Multiplier",
+        },
+        lifesteal = {
+            name = "Lifesteal",
+            desc = "Restores health proportional to damage dealt",
+        },
+        hit_freeze = {
+            name = "Freeze Attacker on Hit",
+            desc = "Applies freeze stacks to attackers when hit",
+        },
+        hit_shield = {
+            name = "Shield Chance on Hit",
+            desc = "Chance to generate a forcefield shield when hit",
+        },
+        fire_dmg = {
+            name = "Fire Damage Taken Multiplier",
+            desc = "Multiplier for incoming fire damage",
+        },
+
+        -- Movement & Utility
+        spd = {
+            name = "Movement Speed Multiplier",
+        },
+        beefalo = {
+            name = "Beefalo Taming Efficiency",
+            desc = "Accelerates Beefalo domestication speed",
+        },
+        craft_half = {
+            name = "Half-Cost Crafting",
+            desc = "Chance to halve ingredient consumption when crafting",
+        },
+
+        -- Survival & Environment
+        sanity_regen = {
+            name = "Sanity Regen",
+            desc = "Sanity regeneration rate; automatically reverses in lunar enlightenment zones",
+        },
+        heat_ins = {
+            name = "Heat Insulation",
+            desc = "Slows down temperature rise in hot environments",
+        },
+        cold_ins = {
+            name = "Cold Insulation",
+        },
+        light = {
+            name = "Illumination",
+            desc = "Value sets light radius and automatically adjusts lighting parameters",
+        },
+        no_temp_rise = {
+            name = "Prevent Overheating",
+        },
+        no_temp_drop = {
+            name = "Prevent Freezing",
+        },
+
+        -- Status Immunities
+        no_burn = {
+            name = "Burn Immunity",
+        },
+        no_freeze = {
+            name = "Freeze Immunity",
+        },
+        no_sleep = {
+            name = "Sleep Immunity",
+        },
+        no_pin = {
+            name = "Pin Immunity",
+        },
+    },
 }

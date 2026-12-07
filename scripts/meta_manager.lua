@@ -1002,6 +1002,7 @@ function MetaManager:GetAllLocales()
         end
 
         bundle.ITEMS = filtered_items
+        bundle.UI = nil -- 外部 Wiki 无需游戏内运行时 UI 提示
         locales[lang_code] = bundle
     end
     return locales
