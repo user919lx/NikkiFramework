@@ -46,12 +46,6 @@ return {
                 aoe     = "範圍",
                 sub     = "派生",
             },
-            aoe_types = {
-                circle = "圓形",
-                cone   = "扇形",
-                line   = "直線",
-                self   = "自身",
-            },
             triggers = {
                 events = {
                     onhitother    = "攻擊命中時",

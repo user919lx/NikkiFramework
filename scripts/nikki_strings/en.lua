@@ -39,12 +39,6 @@ return {
             action  = "Action",
             aoe     = "AoE",
         },
-        aoe_types = {
-            circle = "Circle",
-            cone   = "Cone",
-            line   = "Line",
-            self   = "Self",
-        },
         formats = {
             require_tag = "Requires {tag}",
         },

@@ -12,6 +12,7 @@ local MetaManager = require("meta_manager")
 local NikkiUtil = require("utils/nikki_util")
 local GenerateSubSkillId = NikkiUtil.GenerateSubSkillId
 local GenerateToggleEffectId = NikkiUtil.GenerateToggleEffectId
+
 -- ============================================================
 -- 辅助函数
 -- ============================================================
@@ -116,20 +117,15 @@ function NikkiManager:RegisterMod(config, mod_env)
         return
     end
 
-    -- 自动补全版本号（若业务侧未在 config.wiki.version 显式覆盖）
-    config.wiki = config.wiki or {}
-    if not config.wiki.version then
-        local info = mod_env.modinfo or (KnownModIndex and mod_env.modname and KnownModIndex:GetModInfo(mod_env.modname))
-        if info and info.version then
-            config.wiki.version = info.version
-        end
-    end
+    -- 自动提取 modinfo 版本号作为导出元信息（不侵入 config.wiki 结构）
+    local info = mod_env.modinfo or (KnownModIndex and mod_env.modname and KnownModIndex:GetModInfo(mod_env.modname))
+    local mod_version = info and info.version or nil
 
-    self.meta:LoadConfig(config)   -- 必须在 _LoadDefs 之前执行（解析 skip 名单）
+    self.meta:LoadConfig(config, mod_version) -- 必须在 _LoadDefs 之前执行（解析 skip 名单）
     self.meta:LoadStrings(config)
     self:_RegisterExtensions(config, mod_env)
     self:_LoadDefs(config)
-    self.meta:RefreshCoreCache()   -- 核心定义加载完毕，刷新内存元数据与索引
+    self.meta:RefreshCoreCache()              -- 核心定义加载完毕，刷新内存元数据与索引
     self:_LoadFrameworkResources(config, mod_env)
     self:_ApplyTo(config, mod_env)
     log.info("[NikkiManager] Mod %s registered.", tostring(mod_env.modname))

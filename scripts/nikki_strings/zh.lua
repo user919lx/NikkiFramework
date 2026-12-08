@@ -62,26 +62,145 @@ return {
             res_regen   = "{res}回复",
             res_drain   = "{res}消耗",
             per_sec     = "{val}/秒",
+            range       = "{base} ~ {max}",
         },
         source_templates = {
-            recipe           = "制作栏制作（{level}）",
-            recipe_blueprint = "学习蓝图后制作",
-            cook             = "烹饪锅烹饪",
-            drop             = "击败 [item:{target}] 掉落",
-            drop_count       = "击败 [item:{target}] 掉落 {count} 个",
-            drop_chance      = "击败 [item:{target}] 有 {chance}% 概率掉落",
-            drop_blueprint   = "击败 [item:{target}] 掉落蓝图",
-            loot             = "开启 [item:{target}] 获得",
-            loot_chance      = "开启 [item:{target}] 有 {chance}% 概率获得",
-            loot_blueprint   = "开启 [item:{target}] 有 {chance}% 概率获得蓝图",
-            exchange         = "在 [item:{station}] 处兑换",
+            recipe   = "制作栏制作（{level}）",
+            cook     = "烹饪锅烹饪",
+            craft    = "制作 [item:{target}] 后获得",
+            drop     = "击败 [item:{target}] 掉落",
+            loot     = "开启 [item:{target}] 获得",
+            exchange = "在 [item:{station}] 处兑换",
         },
+
+        -- 2. 修饰片段（存在对应字段时自动拼接，顺序固定）
+        source_modifiers = {
+            count     = "{count} 个",
+            blueprint = "蓝图",
+            chance    = "（{chance}% 概率）",
+            separator = " + ",
+        },
+        categories = {
+            structure = "建筑",
+            equipment = "装备",
+            weapon    = "武器",
+            food      = "食物",
+            basic     = "基础材料",
+            other     = "其他",
+        },
+        -- 组件属性字段字典（1:1 对齐 default_wiki_config.components）
+        stats = {
+            -- 基础数值与消耗
+            stackable = {
+                maxsize = "堆叠上限",
+            },
+            perishable = {
+                perishtime = "保质期",
+            },
+            tradable = {
+                goldvalue = "交易价值",
+            },
+            fueled = {
+                _label    = "燃料",
+                accepting = "可补充",
+                maxfuel   = "上限",
+            },
+            finiteuses = {
+                total = "使用次数",
+            },
+            container = {
+                numslots = "容量",
+            },
+
+            -- 食物与治疗
+            edible = {
+                _label      = "食用",
+                healthvalue = "生命",
+                hungervalue = "饥饿",
+                sanityvalue = "理智",
+                foodtype    = "类型",
+                _foodtype   = {
+                    GENERIC  = "通用",
+                    MEAT     = "肉类",
+                    VEGGIE   = "蔬菜",
+                    HORRIBLE = "怪异食物",
+                    INSECT   = "昆虫",
+                    SEEDS    = "种子",
+                    BERRY    = "浆果",
+                    GOODIES  = "零食甜品",
+                    MONSTER  = "怪物肉",
+                },
+            },
+            healer = {
+                _label = "治疗",
+                health = "生命",
+            },
+
+            -- 攻防属性
+            weapon = {
+                _label      = "武器",
+                damage      = "攻击力",
+                attackrange = "攻击距离",
+                stimuli     = "特效",
+                _stimuli    = {
+                    electric = "电击",
+                    fire     = "灼烧",
+                    darkness = "暗影",
+                },
+            },
+            planardamage = {
+                _label     = "位面伤害",
+                basedamage = "基础值",
+            },
+            armor = {
+                _label         = "护甲",
+                maxcondition   = "耐久",
+                absorb_percent = "减伤率",
+            },
+            planardefense = {
+                _label      = "位面防御",
+                basedefense = "基础值",
+            },
+
+            -- 穿戴与环境抗性
+            equippable = {
+                _label        = "装备",
+                equipslot     = "部位",
+                walkspeedmult = "移速加成",
+                dapperness    = "理智回复",
+                _equipslot    = {
+                    hands = "手持",
+                    head  = "头部",
+                    body  = "身体",
+                    neck  = "颈部",
+                    back  = "背部",
+                    waist = "腰部",
+                    feet  = "脚部",
+                },
+            },
+            insulator = {
+                _type = {
+                    winter = "保暖",
+                    summer = "隔热",
+                },
+            },
+            waterproofer = {
+                effectiveness = "防水",
+            },
+        },
+
     },
     -- 核心实体与机制词条（业务侧同名表直接合并扩展）
     STATES    = {},
     SKILLS    = {},
     EFFECTS   = {},
-    ITEMS     = {},
+    ITEMS     = {
+        [CHARACTER_INGREDIENT.HEALTH]     = "生命值",
+        [CHARACTER_INGREDIENT.MAX_HEALTH] = "最大生命值",
+        [CHARACTER_INGREDIENT.SANITY]     = "理智值",
+        [CHARACTER_INGREDIENT.MAX_SANITY] = "最大理智值",
+        [CHARACTER_INGREDIENT.OLDAGE]     = "年龄",
+    },
     TAGS      = {
         fireimmune = {
             name = "点燃免疫",
@@ -95,6 +214,9 @@ return {
         rangedweapon = {
             name = "远程武器",
         },
+        structure = {
+            name = "建筑物",
+        }
     },
     RESOURCES = {
         health = "生命值",
@@ -166,7 +288,7 @@ return {
 
         -- 生存与环境
         sanity_regen = {
-            name = "理智恢复",
+            name = "理智回复",
             desc = "理智回复速率，在启蒙地带会自动反转",
         },
         heat_ins = {
