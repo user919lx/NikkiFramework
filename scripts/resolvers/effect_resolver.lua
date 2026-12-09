@@ -12,13 +12,19 @@ local function GenerateAuraEffectId(effect_id)
 end
 
 local function CompileModCurve(spec, max_layers)
-    if type(spec) == "number" then
+    max_layers = math.max(1, max_layers or 1)
+
+    if type(spec) == "boolean" then
+        local table_by_layer = {}
+        for layer = 1, max_layers do
+            table_by_layer[layer] = spec
+        end
+        return table_by_layer
+    elseif type(spec) == "number" then
         spec = { base = spec, step = spec }
     elseif type(spec) ~= "table" then
         return nil
     end
-
-    max_layers = math.max(1, max_layers or 1)
 
     -- 支持逐层自定义数组写法，如 { 0.5, 0.7, 0.85, 0.9 }
     if spec[1] ~= nil then
