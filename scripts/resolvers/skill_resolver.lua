@@ -221,63 +221,106 @@ function SkillResolver:OnDefAdded(id, def)
     end
 end
 
---- 根据技能正交属性推导展示徽章（供游戏内内置百科与 Vue 前端共用，支持 def.wiki.badges 覆盖）
-local function ResolveSkillBadges(def, is_passive)
-    if type(def.wiki) == "table" and type(def.wiki.badges) == "table" then
-        return def.wiki.badges
-    end
+--- 根据技能正交属性推导展示徽章（供游戏内内置百科与 Vue 前端共用，支持 def.wiki.badges 追加业务自定义徽章）
+local function ResolveSkillBadges(def, is_passive, effective_is_aoe, is_action)
+    local is_sub = rawget(def, "is_sub") or false
+    local read_own = is_sub and function(k) return rawget(def, k) end or function(k) return def[k] end
+
+    local raw_wiki = read_own("wiki")
+    local wiki_cfg = type(raw_wiki) == "table" and raw_wiki or {}
+    local is_toggle = read_own("is_toggle") or false
+    local is_wheel = read_own("is_wheel") or false
 
     local badges = {}
-    -- 1. 核心机制类型（互斥优先级：切换 > 被动 > 主动）
-    if def.is_toggle then
-        table.insert(badges, "toggle")
-    elseif is_passive and not def.is_sub then
-        table.insert(badges, "passive")
-    elseif not def.is_sub then
-        table.insert(badges, "active")
+    local seen = {}
+
+    local function push_badge(b)
+        if type(b) == "string" and b ~= "" and not seen[b] then
+            seen[b] = true
+            table.insert(badges, b)
+        end
     end
 
-    -- 2. 附加形态标签（严格依据框架声明字段）
-    if def.is_sub then
-        table.insert(badges, "sub")
+    -- 1. 特殊执行机制（普通主动技能不额外贴标签）
+    if is_toggle then
+        push_badge("toggle")
+    elseif is_passive and not is_sub then
+        push_badge("passive")
     end
-    if def.is_aoe then
-        table.insert(badges, "aoe")
+
+    -- 2. 附加形态与触发方式标签（可叠加）
+    if is_wheel then
+        push_badge("wheel")
+    end
+    if is_action then
+        push_badge("action")
+    end
+    if effective_is_aoe then
+        push_badge("aoe")
+    end
+
+    -- 3. 业务侧自定义徽章（如 "core"、"summon"）
+    if type(wiki_cfg.badges) == "table" then
+        for _, b in ipairs(wiki_cfg.badges) do
+            push_badge(b)
+        end
     end
 
     return badges
 end
 
 function SkillResolver:CompileWikiItem(id, def)
-    local is_passive = def.is_passive ~= nil and def.is_passive or (def.fn == nil)
+    local is_sub = rawget(def, "is_sub") or false
+    -- 子技能隔离父级身份与展示字段（rawget），执行与数值参数（params/cost/cd/range）保留元表继承
+    local read_own = is_sub and function(k) return rawget(def, k) end or function(k) return def[k] end
+
+    local raw_wiki = read_own("wiki")
+    local wiki_cfg = type(raw_wiki) == "table" and raw_wiki or {}
+
+    local raw_passive = read_own("is_passive")
+    local is_passive = raw_passive ~= nil and raw_passive or (rawget(def, "fn") == nil)
+
+    local raw_is_aoe = read_own("is_aoe")
+    local effective_is_aoe = (raw_is_aoe or false) and (wiki_cfg.aoe ~= false)
+
+    local raw_action = read_own("action")
+    local is_action = type(raw_action) == "table" and raw_action.testfn ~= nil
+
     local item = {
         id = id,
         -- 正交原子属性（供逻辑判断与高阶筛选）
         is_passive = is_passive,
-        is_toggle = def.is_toggle or false,
-        toggle_effect_id = def.toggle_effect_id,
-        is_aoe = def.is_aoe or false,
-        is_wheel = def.is_wheel or false,
-        is_sub = def.is_sub or false,
-        parent_skill = def.parent_skill,
+        is_toggle = read_own("is_toggle") or false,
+        toggle_effect_id = read_own("toggle_effect_id"),
+        is_aoe = effective_is_aoe,
+        is_wheel = read_own("is_wheel") or false,
+        is_action = is_action,
+        is_sub = is_sub,
+        parent_skill = rawget(def, "parent_skill"),
         client_only = def.client_only or false,
         -- 派生展示编排（供游戏内百科与 Vue 卡片直接渲染）
-        badges = ResolveSkillBadges(def, is_passive),
+        badges = ResolveSkillBadges(def, is_passive, effective_is_aoe, is_action),
         -- 挂载与数值
-        sub_skills = def._sub_skills,
-        effects = def.effects,
+        sub_skills = rawget(def, "_sub_skills"),
+        effects = read_own("effects"),
         params = def.params,
-        tags = def.tags,
+        tags = read_own("tags"),
         -- 执行
         range = def.range,
         cost = def.cost,
         cd = def.cd,
         required_tags = def.required_tags,
     }
-    if def.aoe then
+    if def.aoe and wiki_cfg.aoe ~= false then
+        local anchor = def.aoe.anchor or "point"
+        local radius = def.aoe.radius or (anchor ~= "point" and def.range) or 1
+        local reticule_shape = def.targeting and def.targeting.reticule and def.targeting.reticule.shape
+        local shape = reticule_shape and string.lower(reticule_shape)
+            or (anchor == "dir" and "line" or "circle")
         item.aoe = {
-            anchor = def.aoe.anchor,
-            radius = def.aoe.radius,
+            anchor = anchor, -- 必有值："point" | "self" | "dir"
+            shape  = shape,  -- 必有值："circle" | "line"（或自定义）
+            radius = radius, -- 必有值：已完成 def.range 回退的有效半径
         }
     end
     return item
@@ -314,6 +357,7 @@ function SkillResolver:ShouldSkipWiki(id, def)
     end
     return false
 end
+
 -- ============================================================
 -- 属性查询
 -- ============================================================

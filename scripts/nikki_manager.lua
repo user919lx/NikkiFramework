@@ -8,17 +8,10 @@ local StateResolver = require("resolvers/state_resolver")
 local TriggerResolver = require("resolvers/trigger_resolver")
 local ModifierAdapter = require("adapters/modifier_adapter")
 local ResourceAdapter = require("adapters/resource_adapter")
-
--- ============================================================
--- ID 生成器
--- ============================================================
-local function GenerateSubSkillId(skill_id, trigger_type, trigger_key)
-    return "_skill_sub_" .. skill_id .. "_" .. trigger_type .. "_" .. tostring(trigger_key)
-end
-
-local function GenerateToggleEffectId(skill_id)
-    return "_skill_toggle_" .. skill_id
-end
+local MetaManager = require("meta_manager")
+local NikkiUtil = require("utils/nikki_util")
+local GenerateSubSkillId = NikkiUtil.GenerateSubSkillId
+local GenerateToggleEffectId = NikkiUtil.GenerateToggleEffectId
 
 -- ============================================================
 -- 辅助函数
@@ -78,89 +71,12 @@ local function MakeClickOverride(is_right_click)
     end
 end
 
---- 无副作用深拷贝合并（防止污染 require 缓存的兜底原表）
-local function DeepCloneMerge(base, override)
-    local result = {}
-    if type(base) == "table" then
-        for k, v in pairs(base) do
-            result[k] = type(v) == "table" and DeepCloneMerge(v, nil) or v
-        end
-    end
-    if type(override) == "table" then
-        for k, v in pairs(override) do
-            if type(v) == "table" and type(result[k]) == "table" then
-                result[k] = DeepCloneMerge(result[k], v)
-            elseif type(v) == "table" then
-                result[k] = DeepCloneMerge(v, nil)
-            else
-                result[k] = v
-            end
-        end
-    end
-    return result
-end
-
---- 检测当前运行环境语言代码
-local function DetectLanguage(explicit_lang)
-    if type(explicit_lang) == "string" and explicit_lang ~= "" then
-        return explicit_lang
-    end
-    if LOC and type(LOC.GetLocaleCode) == "function" then
-        local code = LOC.GetLocaleCode()
-        if code == "zhr" or code == "zh" then
-            return "zh"
-        elseif code == "zht" then
-            return "zht"
-        elseif type(code) == "string" and code ~= "" then
-            return code
-        end
-    end
-    return "en"
-end
-
---- 加载框架内置单语言兜底文件（scripts/nikki_strings/<lang>.lua）
-local function LoadFrameworkFallbackStrings(lang)
-    if type(lang) ~= "string" or lang == "" then
-        return {}
-    end
-    local ok, data = pcall(require, "nikki_strings/" .. lang)
-    if ok and type(data) == "table" then
-        return data
-    end
-    return {}
-end
-
---- 解析业务传入的单语言模块（支持路径字符串或直接传入 table）
-local function ResolveStringSource(source)
-    if type(source) == "string" then
-        local ok, data = pcall(require, source)
-        if ok and type(data) == "table" then
-            return data
-        else
-            log.warn("[NikkiManager] Failed to require string file '%s': %s", source, tostring(data))
-            return {}
-        end
-    elseif type(source) == "table" then
-        return source
-    end
-    return {}
-end
-
 -- ============================================================
 -- 统一管理器（全局单例）
 -- ============================================================
 local NikkiManager = Class(function(self)
     self.resolvers = {}
-
-    -- 本地化托管状态
-    self.lang = "zh"
-    self.strings = {}
-    self._custom_string_sources = {} -- 保留各语言配置源，供多语言 Wiki 导出复用
-
-    -- Wiki 跳过名单（资源层）
-    self._wiki_skip = {
-        resources = {},
-    }
+    self.meta = MetaManager(self)
 
     self._settings_file = "nikki_framework_settings"
     self._settings = {
@@ -181,13 +97,10 @@ function NikkiManager:Init(env)
     self:_CreateResolvers()
     self:_LoadSettings()
     self:_InstallTriggerHooks(env)
-
-    -- 预加载默认兜底语言包，保证即便尚未调用 RegisterMod 也能安全读取文本
-    self.lang = DetectLanguage(nil)
-    self.strings = self:BuildLocaleBundle(self.lang)
+    self.meta:Init()
 
     self._is_initialized = true
-    log.info("[NikkiManager] Framework initialized (lang=%s).", tostring(self.lang))
+    log.info("[NikkiManager] Framework initialized (lang=%s).", tostring(self.meta.lang))
 end
 
 function NikkiManager:RegisterMod(config, mod_env)
@@ -204,48 +117,18 @@ function NikkiManager:RegisterMod(config, mod_env)
         return
     end
 
-    self:_LoadWikiConfig(config) -- 必须在 _LoadDefs 之前执行
-    self:_LoadStrings(config)
+    -- 自动提取 modinfo 版本号作为导出元信息（不侵入 config.wiki 结构）
+    local info = mod_env.modinfo or (KnownModIndex and mod_env.modname and KnownModIndex:GetModInfo(mod_env.modname))
+    local mod_version = info and info.version or nil
+
+    self.meta:LoadConfig(config, mod_version) -- 必须在 _LoadDefs 之前执行（解析 skip 名单）
+    self.meta:LoadStrings(config)
     self:_RegisterExtensions(config, mod_env)
     self:_LoadDefs(config)
+    self.meta:RefreshCoreCache()              -- 核心定义加载完毕，刷新内存元数据与索引
     self:_LoadFrameworkResources(config, mod_env)
     self:_ApplyTo(config, mod_env)
     log.info("[NikkiManager] Mod %s registered.", tostring(mod_env.modname))
-end
-
-function NikkiManager:_LoadWikiConfig(config)
-    local wiki_cfg = config and config.wiki
-    if type(wiki_cfg) ~= "table" or type(wiki_cfg.skip) ~= "table" then
-        return
-    end
-
-    local resolver_map = {
-        skill = "skill",
-        skills = "skill",
-        effect = "effect",
-        effects = "effect",
-        state = "state",
-        states = "state",
-    }
-
-    for raw_cat, list in pairs(wiki_cfg.skip) do
-        if raw_cat == "resource" or raw_cat == "resources" then
-            if type(list) == "table" then
-                for k, v in pairs(list) do
-                    if type(k) == "number" and type(v) == "string" then
-                        self._wiki_skip.resources[v] = true
-                    elseif type(k) == "string" and v == true then
-                        self._wiki_skip.resources[k] = true
-                    end
-                end
-            end
-        elseif resolver_map[raw_cat] then
-            local resolver = self:GetResolver(resolver_map[raw_cat])
-            if resolver then
-                resolver:AddWikiSkip(list)
-            end
-        end
-    end
 end
 
 function NikkiManager:_CreateResolvers()
@@ -255,136 +138,6 @@ function NikkiManager:_CreateResolvers()
         state = StateResolver(),
         trigger = TriggerResolver(),
     }
-end
-
--- ============================================================
--- 本地化托管与查询 API
--- ============================================================
-function NikkiManager:_LoadStrings(config)
-    self.lang = DetectLanguage(config.lang)
-
-    -- 兼容 config.strings 与 config.defs.strings 两种传入位置
-    local raw_strings = config.strings or (config.defs and config.defs.strings)
-    self._custom_string_sources = {}
-
-    if type(raw_strings) == "table" then
-        local is_lang_map = false
-        for k, _ in pairs(raw_strings) do
-            if k == "zh" or k == "en" or k == "zht" or k == "ja" or k == "ko" or k == "ru" then
-                is_lang_map = true
-                break
-            end
-        end
-
-        if is_lang_map then
-            for lang_code, src in pairs(raw_strings) do
-                self._custom_string_sources[lang_code] = ResolveStringSource(src)
-            end
-        else
-            self._custom_string_sources[self.lang] = raw_strings
-        end
-    elseif type(raw_strings) == "string" then
-        local loaded = ResolveStringSource(raw_strings)
-        if loaded.zh or loaded.en or loaded.zht then
-            for lang_code, tbl in pairs(loaded) do
-                if type(tbl) == "table" then
-                    self._custom_string_sources[lang_code] = tbl
-                end
-            end
-        else
-            self._custom_string_sources[self.lang] = loaded
-        end
-    end
-
-    self.strings = self:BuildLocaleBundle(self.lang)
-    log.debug("[NikkiManager] Loaded strings for language '%s'.", tostring(self.lang))
-end
-
---- 构建指定语言的完整合并文本包（同时用于游戏内运行时和百科多语言导出）
-function NikkiManager:BuildLocaleBundle(lang)
-    local target_lang = lang or self.lang or "en"
-
-    -- 1. 英文作为最底层全局基准兜底
-    local base_fallback = LoadFrameworkFallbackStrings("en")
-    -- 2. 目标语言框架兜底（如 nikki_strings/zh.lua；若 zht 缺失则回退 zh）
-    local lang_fallback = {}
-    if target_lang ~= "en" then
-        lang_fallback = LoadFrameworkFallbackStrings(target_lang)
-        if next(lang_fallback) == nil and target_lang == "zht" then
-            lang_fallback = LoadFrameworkFallbackStrings("zh")
-        end
-    end
-    -- 3. 业务侧自定义词条覆盖
-    local user_layer = self._custom_string_sources[target_lang]
-        or (target_lang == "zht" and self._custom_string_sources["zh"])
-        or {}
-
-    local merged = DeepCloneMerge(base_fallback, lang_fallback)
-    merged = DeepCloneMerge(merged, user_layer)
-
-    -- 4. 自动将 SKILLS[skill_id].toggle 展开注册到 EFFECTS["_skill_toggle_" .. skill_id]
-    merged.EFFECTS = merged.EFFECTS or {}
-    if type(merged.SKILLS) == "table" then
-        for skill_id, skill_entry in pairs(merged.SKILLS) do
-            if type(skill_entry) == "table" and type(skill_entry.toggle) == "table" then
-                local toggle_eff_id = GenerateToggleEffectId(skill_id)
-                if merged.EFFECTS[toggle_eff_id] == nil then
-                    merged.EFFECTS[toggle_eff_id] = DeepCloneMerge(skill_entry.toggle, nil)
-                end
-            end
-        end
-    end
-
-    return merged
-end
-
-function NikkiManager:GetStrings()
-    return self.strings
-end
-
-function NikkiManager:GetStringByPath(path, fallback)
-    if type(path) ~= "string" then return fallback end
-    local cur = self.strings
-    for seg in path:gmatch("[^%.]+") do
-        if type(cur) ~= "table" then
-            return fallback
-        end
-        cur = cur[seg]
-    end
-    return cur ~= nil and cur or fallback
-end
-
-function NikkiManager:GetEntityName(category, id, fallback)
-    if not category or not id then return fallback end
-    local bucket = self.strings and self.strings[category]
-    local entry = bucket and bucket[id]
-    if type(entry) == "table" then
-        return entry.name or fallback or tostring(id)
-    elseif type(entry) == "string" then
-        return entry
-    end
-    return fallback or tostring(id)
-end
-
-function NikkiManager:GetEntityEntry(category, id)
-    if not category or not id then return nil end
-    local bucket = self.strings and self.strings[category]
-    local entry = bucket and bucket[id]
-    if type(entry) == "table" then
-        return entry
-    elseif type(entry) == "string" then
-        return { name = entry }
-    end
-    return nil
-end
-
-function NikkiManager:FormatText(template, vars)
-    if type(template) ~= "string" then return "" end
-    if type(vars) ~= "table" then return template end
-    return (template:gsub("{([%w_]+)}", function(key)
-        local val = vars[key]
-        return val ~= nil and tostring(val) or ("{" .. key .. "}")
-    end))
 end
 
 -- ============================================================
@@ -1124,67 +877,63 @@ function NikkiManager:ToggleSetting(key)
 end
 
 -- ============================================================
--- Wiki 数据导出 API（直接消费编译期预生成的 wiki_defs）
+-- Meta / 本地化 / Wiki 导出门面 API（统一代理至 MetaManager）
 -- ============================================================
+function NikkiManager:GetMetaManager()
+    return self.meta
+end
+
+function NikkiManager:RegisterMetaProvider(category, source, opts)
+    return self.meta:RegisterProvider(category, source, opts)
+end
+
+function NikkiManager:GetMeta(category, id)
+    return self.meta:GetMeta(category, id)
+end
+
+function NikkiManager:GetAllMeta(category)
+    return self.meta:GetAll(category)
+end
+
+function NikkiManager:GetStrings()
+    return self.meta:GetStrings()
+end
+
+function NikkiManager:GetStringByPath(path, fallback)
+    return self.meta:GetStringByPath(path, fallback)
+end
+
+function NikkiManager:GetEntityName(category, id, fallback)
+    return self.meta:GetEntityName(category, id, fallback)
+end
+
+function NikkiManager:GetEntityEntry(category, id)
+    return self.meta:GetEntityEntry(category, id)
+end
+
+function NikkiManager:FormatText(template, vars)
+    return self.meta:FormatText(template, vars)
+end
+
 function NikkiManager:GetWikiResources()
-    local skip_res = self._wiki_skip.resources
-    local resource_set = { health = true, sanity = true, hunger = true }
-    for _, res_id in ipairs(self:GetResourceKeys() or {}) do
-        resource_set[res_id] = true
-    end
-    local resource_ids = {}
-    for res_id in pairs(resource_set) do
-        if not skip_res[res_id] then
-            table.insert(resource_ids, res_id)
-        end
-    end
-    table.sort(resource_ids)
-    return resource_ids
+    return self.meta:GetWikiResources()
 end
 
 function NikkiManager:GetWikiData()
-    return {
-        resources = self:GetWikiResources(),
-        effects = self:GetResolver("effect"):GetAllWikiItems(),
-        skills = self:GetResolver("skill"):GetAllWikiItems(),
-        states = self:GetResolver("state"):GetAllWikiItems(),
-    }
+    return self.meta:BuildMetaSnapshot(false)
 end
 
---- 获取所有已配置语言（至少包含 zh 与 en）的完整本地化包，供百科多语言切换
 function NikkiManager:GetWikiLocales()
-    local langs = { zh = true, en = true }
-    for lang_code, _ in pairs(self._custom_string_sources) do
-        langs[lang_code] = true
-    end
-
-    local locales = {}
-    for lang_code, _ in pairs(langs) do
-        locales[lang_code] = self:BuildLocaleBundle(lang_code)
-    end
-    return locales
+    return self.meta:GetAllLocales()
 end
 
-function NikkiManager:ExportWikiData()
-    local wiki_data = self:GetWikiData()
-    local ok_data, data_str = pcall(json.encode, wiki_data)
-    if ok_data then
-        TheSim:SetPersistentString("nikki_wiki.json", data_str, false)
-        log.info("[NikkiManager] Exported wiki data to 'nikki_wiki.json'")
-    else
-        log.error("[NikkiManager] Failed to encode wiki data: %s", tostring(data_str))
-    end
-
-    local locales = self:GetWikiLocales()
-    local ok_locales, locales_str = pcall(json.encode, locales)
-    if ok_locales then
-        TheSim:SetPersistentString("nikki_wiki_locales.json", locales_str, false)
-        log.info("[NikkiManager] Exported wiki locales to 'nikki_wiki_locales.json'")
-    else
-        log.error("[NikkiManager] Failed to encode wiki locales: %s", tostring(locales_str))
-    end
+function NikkiManager:ExportWikiData(opts)
+    return self.meta:ExportAll(opts)
 end
 
+-- ============================================================
+-- 客户端交互与提示 API
+-- ============================================================
 function NikkiManager:CastVirtualKey(player, virtual_key)
     if not player or not player:IsValid() or not virtual_key then
         return false
